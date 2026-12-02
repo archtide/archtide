@@ -1,0 +1,19 @@
+{
+  "$comment": "Hand-written spec. Base (pre-PR) state of fixtures/cycle: no cycle, rule `forbid: ui -> db` respected. Module `legacy` and edge ui -> legacy are removed by the PR.",
+  "modules": ["db", "legacy", "services", "ui"],
+  "edges": [
+    { "from": "services", "to": "db", "weight": 1 },
+    { "from": "ui", "to": "legacy", "weight": 1 },
+    { "from": "ui", "to": "services", "weight": 1 }
+  ],
+  "fileToModule": {
+    "src/db/statsRepo.ts": "db",
+    "src/legacy/oldStats.ts": "legacy",
+    "src/services/statsService.ts": "services",
+    "src/ui/Dashboard.ts": "ui",
+    "src/ui/widgets.ts": "ui"
+  },
+  "unresolved": [],
+  "cycles": [],
+  "violations": []
+}

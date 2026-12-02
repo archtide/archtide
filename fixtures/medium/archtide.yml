@@ -1,0 +1,6 @@
+version: 1
+modules:
+  depth: 1
+  groups:
+    ui: ['src/components/**', 'src/pages/**']
+    data: ['src/db/**', 'src/repositories/**']

@@ -1,0 +1,3 @@
+version: 1
+rules:
+  - forbid: ui -> db

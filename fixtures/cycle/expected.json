@@ -1,0 +1,27 @@
+{
+  "$comment": "Hand-written spec. Head (PR) state: services -> ui closes the cycle ui -> services -> ui; ui/Dashboard.ts -> db/statsRepo.ts violates `forbid: ui -> db`. Cycles are compared in canonical form: rotated to start at the alphabetically smallest module, first node not repeated at the end.",
+  "modules": ["db", "logging", "services", "ui"],
+  "edges": [
+    { "from": "services", "to": "db", "weight": 1 },
+    { "from": "services", "to": "logging", "weight": 1 },
+    { "from": "services", "to": "ui", "weight": 1 },
+    { "from": "ui", "to": "db", "weight": 1 },
+    { "from": "ui", "to": "services", "weight": 1 }
+  ],
+  "fileToModule": {
+    "src/db/statsRepo.ts": "db",
+    "src/logging/logger.ts": "logging",
+    "src/services/statsService.ts": "services",
+    "src/ui/Dashboard.ts": "ui",
+    "src/ui/widgets.ts": "ui"
+  },
+  "unresolved": [],
+  "cycles": [["services", "ui"]],
+  "violations": [
+    {
+      "rule": { "kind": "forbid", "from": "ui", "to": "db", "raw": "ui -> db" },
+      "edge": { "from": "ui", "to": "db", "weight": 1 },
+      "files": [{ "from": "src/ui/Dashboard.ts", "to": "src/db/statsRepo.ts" }]
+    }
+  ]
+}

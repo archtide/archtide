@@ -1,0 +1,18 @@
+{
+  "$comment": "Hand-written spec. Zero config: root auto -> src, depth 1. Weight = distinct (from,to) file pairs across modules.",
+  "modules": ["db", "services", "ui"],
+  "edges": [
+    { "from": "services", "to": "db", "weight": 1 },
+    { "from": "ui", "to": "services", "weight": 2 }
+  ],
+  "fileToModule": {
+    "src/db/connection.ts": "db",
+    "src/db/todoRepo.ts": "db",
+    "src/services/todoService.ts": "services",
+    "src/ui/App.ts": "ui",
+    "src/ui/Header.ts": "ui"
+  },
+  "unresolved": [],
+  "cycles": [],
+  "violations": []
+}

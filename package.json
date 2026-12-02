@@ -1,0 +1,32 @@
+{
+  "name": "archtide",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GitHub Action that draws your repo architecture in the README and comments dependency changes on every PR.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "format": "prettier --write \"*.{js,ts,yml}\" \"tsconfig*.json\" package.json .prettierrc.json \".github/**/*.yml\" \"packages/*/{src,test}/**/*.ts\" \"packages/*/{package,tsconfig*}.json\"",
+    "format:check": "prettier --check \"*.{js,ts,yml}\" \"tsconfig*.json\" package.json .prettierrc.json \".github/**/*.yml\" \"packages/*/{src,test}/**/*.ts\" \"packages/*/{package,tsconfig*}.json\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

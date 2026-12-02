@@ -1,0 +1,26 @@
+name: 'Archtide'
+description: 'Draws your repo architecture in the README and comments on every PR which module dependencies change.'
+author: 'Archtide'
+branding:
+  icon: 'git-merge'
+  color: 'green'
+inputs:
+  github-token:
+    description: 'Token used to comment on PRs, create checks and update the README.'
+    required: false
+    default: ${{ github.token }}
+  config-path:
+    description: 'Path to the archtide.yml config file (optional, zero-config by default).'
+    required: false
+    default: 'archtide.yml'
+  update-readme:
+    description: 'Update the Mermaid diagram between the archtide markers in the README.'
+    required: false
+    default: 'true'
+  fail-on-violation:
+    description: 'Fail the check when a PR adds a dependency forbidden by a rule.'
+    required: false
+    default: 'true'
+runs:
+  using: 'node24'
+  main: 'packages/action/dist/index.js'

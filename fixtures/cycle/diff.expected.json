@@ -1,0 +1,12 @@
+{
+  "$comment": "Hand-written spec for diffGraphs(base = fixtures/cycle-base, head = fixtures/cycle). Edges are matched by (from, to); added edges carry the head weight, removed edges the base weight. Lists sorted; cycles in canonical form.",
+  "addedEdges": [
+    { "from": "services", "to": "logging", "weight": 1 },
+    { "from": "services", "to": "ui", "weight": 1 },
+    { "from": "ui", "to": "db", "weight": 1 }
+  ],
+  "removedEdges": [{ "from": "ui", "to": "legacy", "weight": 1 }],
+  "newCycles": [["services", "ui"]],
+  "addedModules": ["logging"],
+  "removedModules": ["legacy"]
+}

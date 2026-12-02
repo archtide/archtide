@@ -1,0 +1,9 @@
+# Keep line endings identical on Windows, macOS and Linux (CI compares dist/ byte for byte).
+* text=auto eol=lf
+
+# The packaged Action is generated: hide it from diffs and language stats.
+packages/action/dist/** linguist-generated=true -diff
+package-lock.json linguist-generated=true -diff
+
+*.png binary
+*.gif binary

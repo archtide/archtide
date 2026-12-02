@@ -1,0 +1,22 @@
+node_modules/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.remember/
+
+# Private strategy and orchestration files: kept locally, never published
+/ROADMAP.md
+/ORCHESTRATOR.md
+/.orca/
+/docs/marketing/
+/docs/research/
+.orca/runs/
+# core's dist is not versioned; the Action's dist is (packages/action/dist)
+packages/core/dist/
+apps/**/dist/
+.DS_Store
+packages/action/lib/
+# source maps of the Action bundle are local-only (never committed)
+packages/action/dist/**/*.map

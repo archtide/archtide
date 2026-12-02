@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+packages/*/dist/
+packages/action/lib/
+package-lock.json
+.remember/
+fixtures/
+
+**/__fixtures__/

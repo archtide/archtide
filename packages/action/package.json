@@ -1,0 +1,24 @@
+{
+  "name": "@archtide/action",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GitHub Action wrapper for Archtide.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.typecheck.json",
+    "package": "npm run build && ncc build lib/main.js -o dist/bundle --license licenses.txt && node scripts/write-entry.mjs"
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "@actions/github": "^9.1.1",
+    "@archtide/core": "^0.0.0"
+  },
+  "devDependencies": {
+    "@vercel/ncc": "^0.45.0"
+  }
+}

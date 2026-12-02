@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - Unreleased
+
+### Added
+
+- GitHub Action (`runs.using: node24`) that comments on every pull request with the module
+  dependency changes (new and removed dependencies, new cycles, new and removed modules) and a
+  Mermaid diagram, and keeps a single comment up to date.
+- One `forbid` rule enforced on the free plan: the check fails when a PR **adds** a forbidden
+  dependency. Extra rules are ignored with a note in the comment.
+- Violations that already exist on the base branch are listed in an
+  "Existing violations (not blocking)" section and never fail the check.
+- On pushes to the default branch, the diagram between the `archtide` markers in the README
+  is regenerated and committed only when it changed.
+- The report is also written to the job summary.
+
+### Fixed (pre-release review, `docs/qa/v0.1.0-review.md`)
+
+- LA-00: the packaged bundle crashed at load (`__filename is not defined in ES module scope`).
+  `dist/index.js` is now a small ESM entry that defines `__filename`/`__dirname` and then loads
+  the ncc bundle from `dist/bundle/`. CI packages the Action, checks that the committed `dist/`
+  is fresh and runs the bundle.
+- LA-01: README updates no longer produce a double, broken mermaid code fence.
+- LA-02: only violations whose edge is added by the PR fail the check.
+- LA-03: the Action only reuses a marked comment written by a bot account, never a human's.
+- LA-04: the final comment, including the extra-rules note, never exceeds GitHub's 65,536
+  character limit; truncation no longer splits a UTF-16 surrogate pair.
+- LA-05: a `readme.path` that resolves outside the repository is rejected with a warning.
+- LA-06: the job summary is written before the comment, so it survives a failing comment API.
+- `pull_request_target` is not supported in this version: the Action logs a warning and skips.
+- When the checkout is GitHub's `refs/pull/N/merge` commit, the base is its first parent
+  (`HEAD^1`), which is exact even when the base branch moved since the last PR sync.
+- Both head and base are analyzed from clean `git worktree` checkouts, so untracked or ignored
+  files (build outputs, generated code) never appear as changes. Both worktrees are always
+  removed.
+- `modules.root: auto` is resolved once from the head tree and used for both sides, so adding
+  the first file under `src/` no longer renames every module.
+- A rejected README push (protected branch, non-fast-forward) is a warning, not a failed job.
+- Source maps are no longer committed in `dist/`.
+
+### Known issues
+
+- Mermaid labels only escape `"`. A folder name containing `#…;` (read as an entity code) or
+  backticks may render oddly in the diagram (review suspicion S6).
+- When a very large comment is truncated, the cut can land inside a Markdown code span, which
+  renders a dangling backtick (review suspicion S7; cosmetic).

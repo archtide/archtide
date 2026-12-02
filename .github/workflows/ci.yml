@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package the Action bundle
+        run: npm run package -w @archtide/action
+      - name: Check that the committed dist is fresh
+        run: |
+          git diff --exit-code packages/action/dist
+          test -z "$(git status --porcelain packages/action/dist)"
+      - name: Smoke-test the packaged bundle
+        run: npx vitest run packages/action/src/bundle.review.test.ts
