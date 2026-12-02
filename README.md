@@ -112,7 +112,7 @@ Files outside any module go into a module called `(root)`.
 
 ### Monorepos
 
-Archtide detects npm, yarn and pnpm workspaces. With no `modules` config, **each workspace package becomes one module**, named after its folder (for example `packages/server`). Imports between packages by package name are resolved to their source files, even when the package's `exports` point at `dist/`. Setting `modules.root`, `depth` or `groups` overrides this. If your workspace also declares many example apps as packages, exclude them: `exclude: ["examples/**"]`.
+Archtide detects npm, yarn and pnpm workspaces. With no `modules` config, **each workspace package becomes one module**, named after its folder (for example `packages/server`). Imports between packages by package name are resolved to their source files, even when the package's `exports` point at `dist/`. If your workspace lists `.` as a package (for example `- '.'` in `pnpm-workspace.yaml`), the root package's own code is grouped by folder, as in a single-package repo, and the other packages stay one module each. Setting `modules.root`, `depth` or `groups` overrides all of this. If your workspace also declares many example apps as packages, exclude them: `exclude: ["examples/**"]`.
 
 ### Type-only imports
 

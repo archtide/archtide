@@ -34,7 +34,16 @@ interface ExpectedFixture extends ModuleGraph {
   violations: Violation[];
 }
 
-const FIXTURES = ['small', 'medium', 'cycle-base', 'cycle', 'python', 'mixed', 'monorepo'] as const;
+const FIXTURES = [
+  'small',
+  'medium',
+  'cycle-base',
+  'cycle',
+  'python',
+  'mixed',
+  'monorepo',
+  'monorepo-root',
+] as const;
 type FixtureName = (typeof FIXTURES)[number];
 
 const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py)$/;

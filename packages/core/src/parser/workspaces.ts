@@ -8,7 +8,10 @@ import type { FilePath } from '../types.js';
 export interface WorkspaceManifest {
   /** `package.json` `name` ('' when missing: the package still forms a module). */
   name: string;
-  /** Folder relative to the repo root, '/' separators, never '' or '.'. */
+  /**
+   * Folder relative to the repo root, '/' separators. `'.'` is the repo root itself, listed only
+   * when the workspace patterns declare `.` (e.g. Hono's pnpm `packages: ['.', 'adapters/*']`).
+   */
   dir: string;
   exports?: unknown;
   source?: string;
@@ -24,18 +27,25 @@ const MANIFEST_ENTRY_FIELDS = ['source', 'module', 'main', 'types', 'typings'] a
  * Detects npm/yarn/pnpm workspaces at `root` ('/' separators): root `package.json` `workspaces`
  * (array or `{ packages: [] }`), else `pnpm-workspace.yaml` `packages:`, else `lerna.json`
  * `packages`. Returns the packages sorted by `dir`; `[]` when the repo is not a monorepo.
+ * The repo root itself is a package (dir `'.'`) only when a pattern is literally `.` / `./`
+ * and at least one other package exists (a root-only workspace is not a monorepo).
  * Never throws on malformed manifests.
  */
 export async function detectWorkspaces(root: string): Promise<WorkspaceManifest[]> {
-  const patterns = await readWorkspacePatterns(root);
+  const rootPkg = await readJson(`${root}/package.json`);
+  const patterns = await readWorkspacePatterns(root, rootPkg);
   if (patterns.length === 0) return [];
 
   const include: string[] = [];
   const ignore: string[] = ['**/node_modules/**'];
+  let rootListed = false;
   for (const raw of patterns) {
     const negated = raw.startsWith('!');
     const glob = normalizeDir(negated ? raw.slice(1) : raw);
-    if (glob === '') continue;
+    if (glob === '') {
+      if (!negated) rootListed = true;
+      continue;
+    }
     (negated ? ignore : include).push(`${glob}/package.json`);
   }
   if (include.length === 0) return [];
@@ -57,13 +67,16 @@ export async function detectWorkspaces(root: string): Promise<WorkspaceManifest[
       return toManifest(dir, json);
     }),
   );
-  return packages
-    .filter((p): p is WorkspaceManifest => p !== undefined)
-    .sort((a, b) => compare(a.dir, b.dir));
+  const found = packages.filter((p): p is WorkspaceManifest => p !== undefined);
+  if (found.length === 0) return [];
+  if (rootListed) {
+    const rootManifest = toManifest('.', rootPkg);
+    if (rootManifest !== undefined) found.push(rootManifest);
+  }
+  return found.sort((a, b) => compare(a.dir, b.dir));
 }
 
-async function readWorkspacePatterns(root: string): Promise<string[]> {
-  const pkg = await readJson(`${root}/package.json`);
+async function readWorkspacePatterns(root: string, pkg: unknown): Promise<string[]> {
   if (isRecord(pkg)) {
     const ws = pkg.workspaces;
     const list = Array.isArray(ws) ? ws : isRecord(ws) ? ws.packages : undefined;
@@ -143,7 +156,7 @@ export function createWorkspaceResolver(
       if (fileSet.has(stem + ext)) return stem + ext;
     }
     for (const ext of SOURCE_EXTENSIONS) {
-      const index = `${stem}/index${ext}`;
+      const index = joinPath(stem, `index${ext}`);
       if (fileSet.has(index)) return index;
     }
     return undefined;
@@ -152,14 +165,14 @@ export function createWorkspaceResolver(
   const mapTarget = (pkg: WorkspaceManifest, target: string): FilePath | undefined => {
     const rel = path.posix.normalize(target.replace(/\\/g, '/').replace(/^(\.\/)+/, ''));
     if (rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) return undefined;
-    const direct = probe(rel === '.' ? pkg.dir : `${pkg.dir}/${rel}`);
+    const direct = probe(joinPath(pkg.dir, rel));
     if (direct !== undefined) return direct;
 
     let tail = rel.split('/');
     while (tail.length > 1 && OUTPUT_DIRS.has(tail[0] ?? '')) {
       tail = tail.slice(1);
       const rest = tail.join('/');
-      const hit = probe(`${pkg.dir}/src/${rest}`) ?? probe(`${pkg.dir}/${rest}`);
+      const hit = probe(joinPath(pkg.dir, `src/${rest}`)) ?? probe(joinPath(pkg.dir, rest));
       if (hit !== undefined) return hit;
     }
     return undefined;
@@ -251,6 +264,13 @@ function conditionTargets(value: unknown, captured: string | undefined): string[
     ...keys.filter((k) => !CONDITION_ORDER.includes(k)),
   ];
   return ordered.flatMap((k) => conditionTargets(value[k], captured));
+}
+
+/** Joins repo-relative paths where `'.'` / `''` mean the repo root (`'.'` + `'.'` → `''`). */
+function joinPath(dir: string, rel: string): string {
+  const head = dir === '.' ? '' : dir;
+  const tail = rel === '.' ? '' : rel;
+  return head === '' ? tail : tail === '' ? head : `${head}/${tail}`;
 }
 
 function stripExtension(file: string): string {

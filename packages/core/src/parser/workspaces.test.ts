@@ -83,12 +83,49 @@ describe('detectWorkspaces', () => {
     ]);
   });
 
-  it('never lists the repo root itself as a package', async () => {
+  it('lists the repo root as package "." when npm `workspaces` declares "."', async () => {
     const root = await makeTempTree({
-      'package.json': pkg({ name: 'root', workspaces: ['.', 'packages/*'] }),
+      'package.json': pkg({ name: 'root', main: 'dist/index.js', workspaces: ['.', 'packages/*'] }),
+      'packages/a/package.json': pkg({ name: 'a' }),
+    });
+    const packages = await detectWorkspaces(root);
+    expect(packages.map((p) => [p.dir, p.name])).toEqual([
+      ['.', 'root'],
+      ['packages/a', 'a'],
+    ]);
+    expect(packages[0]?.main).toBe('dist/index.js');
+  });
+
+  it("lists the repo root when pnpm-workspace.yaml declares '.' or './' (Hono layout)", async () => {
+    for (const dot of ['.', './']) {
+      const root = await makeTempTree({
+        'package.json': pkg({ name: 'hono' }),
+        'pnpm-workspace.yaml': `packages:\n  - '${dot}'\n  - 'adapters/*'\n`,
+        'adapters/a/package.json': pkg({ name: '@hono/a' }),
+        'adapters/b/package.json': pkg({ name: '@hono/b' }),
+      });
+      expect((await detectWorkspaces(root)).map((p) => [p.dir, p.name])).toEqual([
+        ['.', 'hono'],
+        ['adapters/a', '@hono/a'],
+        ['adapters/b', '@hono/b'],
+      ]);
+    }
+  });
+
+  it('does not list the repo root when only a glob (not ".") would match it', async () => {
+    const root = await makeTempTree({
+      'package.json': pkg({ name: 'root', workspaces: ['**'] }),
       'packages/a/package.json': pkg({ name: 'a' }),
     });
     expect((await detectWorkspaces(root)).map((p) => p.dir)).toEqual(['packages/a']);
+  });
+
+  it('returns no packages when the root package is the only workspace', async () => {
+    const root = await makeTempTree({
+      'package.json': pkg({ name: 'root', workspaces: ['.'] }),
+      'src/a.ts': '',
+    });
+    expect(await detectWorkspaces(root)).toEqual([]);
   });
 
   it('keeps a package without a name (it still forms a module) with an empty name', async () => {
@@ -184,6 +221,36 @@ describe('createWorkspaceResolver', () => {
     expect(resolve('@x/core/missing')).toBeUndefined();
     expect(resolve('./index')).toBeUndefined();
     expect(resolve('@x/core-extra')).toBeUndefined();
+  });
+
+  it('resolves the root package (dir ".") by name, mapping dist/ back to src/', () => {
+    const rootFiles = ['src/index.ts', 'src/router.ts', 'src/utils/url.ts', 'adapters/a/src/x.ts'];
+    const rootResolve = createWorkspaceResolver(
+      [
+        {
+          name: 'hono',
+          dir: '.',
+          exports: {
+            '.': { types: './dist/types/index.d.ts', import: './dist/index.js' },
+            './router': { import: './dist/router.js' },
+          },
+        },
+        { name: '@hono/a', dir: 'adapters/a' },
+      ],
+      rootFiles,
+    );
+    expect(rootResolve('hono')).toBe('src/index.ts');
+    expect(rootResolve('hono/router')).toBe('src/router.ts');
+    // Not exported: the lenient `<subpath>` / `src/<subpath>` fallback still applies.
+    expect(rootResolve('hono/utils/url')).toBe('src/utils/url.ts');
+    const noExports = createWorkspaceResolver([{ name: 'root', dir: '.' }], rootFiles);
+    expect(noExports('root')).toBe('src/index.ts');
+    expect(noExports('root/utils/url')).toBe('src/utils/url.ts');
+    const escape = createWorkspaceResolver(
+      [{ name: 'evil', dir: '.', main: '../outside/index.ts' }],
+      ['lib/x.ts'],
+    );
+    expect(escape('evil')).toBeUndefined();
   });
 
   it('never resolves outside the package folder', () => {

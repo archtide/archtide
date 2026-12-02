@@ -17,6 +17,10 @@ These files are never compiled or linted (root eslint/prettier ignore `fixtures/
   and `**/*.bench.*` are not analyzed and do not appear in `fileToModule`.
 - Workspaces (`monorepo`): with no `modules` config, each workspace package is one module whose
   id is its folder (`packages/server`); files outside every package are `(root)`.
+- Root package (`monorepo-root`): when the workspace patterns list `.` itself, files of the root
+  package (outside every deeper package) keep the folder rule above (`auto` root resolved from
+  those files only, depth 1) instead of collapsing into `(root)`; deeper packages stay one module
+  each. A folder module whose id equals a package id is prefixed with the root (`src/router`).
 - Edge weight = number of distinct `(from file, to file)` import pairs crossing two modules.
   Imports inside one module produce no edge. Bare package imports are dropped.
 - `modules` sorted; `edges` sorted by `from`, then `to` (plain code-unit order, so `(root)`
@@ -38,3 +42,4 @@ These files are never compiled or linted (root eslint/prettier ignore `fixtures/
 | `python`     | Python `src/` layout with `__init__.py` packages, relative imports, an `api → db` shortcut and one unresolved relative import.                                                                                                                                            |
 | `mixed`      | A TypeScript folder and a Python folder in one repo.                                                                                                                                                                                                                      |
 | `monorepo`   | npm workspaces (`packages/*`, `apps/*`) with zero module config: one module per package (id = package folder), imports by package name via an `exports` map into `dist/` (mapped back to `src/`), `main` → `src/index.ts` and the `src/index.ts` fallback, `scripts/` in `(root)`, excluded `__tests__/`, `forbid: apps/* -> packages/server` violated. |
+| `monorepo-root` | Hono-like pnpm workspace listing `.` and `adapters/*`: the root package keeps its `src/` folder modules (`router`, `utils`, `helper`, `client`; `src/index.ts` and `build/` in `(root)`), `adapters/a` and `adapters/b` are one module each and import the root package by name through its `exports` map (`dist/` mapped back to `src/`), `helper ↔ utils` cycle. |

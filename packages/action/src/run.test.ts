@@ -489,6 +489,30 @@ describe('run — T1.12 review fixes', () => {
       expect(baseCall?.[0].workspacePackages).toEqual([web, core, legacy]);
     });
 
+    it('carries a root package (dir ".") from head to base so both use the same layout', async () => {
+      const rootPkg = { name: 'hono', dir: '.' };
+      const adapter = { name: '@hono/bun', dir: 'adapters/bun' };
+      const head: FileGraph = {
+        files: ['src/router/a.ts', 'adapters/bun/src/index.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [rootPkg, adapter],
+      };
+      // Base predates `- '.'` in pnpm-workspace.yaml: only the adapter was a package.
+      const base: FileGraph = {
+        files: ['src/router/a.ts', 'adapters/bun/src/index.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [adapter],
+      };
+      const { engine, done } = runWith(head, base);
+      await done;
+      const [headCall, baseCall] = calls(engine);
+      expect(headCall?.[1].modules.root).toBe('auto');
+      expect(baseCall?.[1].modules.root).toBe('auto');
+      expect(baseCall?.[0].workspacePackages).toEqual([rootPkg, adapter]);
+    });
+
     it('applies the workspace layout to a base that was not a monorepo yet', async () => {
       const head: FileGraph = {
         files: ['packages/core/src/a.ts', 'src/old.ts'],

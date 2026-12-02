@@ -235,6 +235,147 @@ describe('workspace (monorepo) modules', () => {
     );
   });
 
+  describe('when the repo root is itself a workspace package (".")', () => {
+    // Hono-like: pnpm `packages: ['.', 'adapters/*']`, root code under src/.
+    const honoPackages = [
+      { name: 'hono', dir: '.' },
+      { name: '@hono/a', dir: 'adapters/a' },
+      { name: '@hono/b', dir: 'adapters/b' },
+    ];
+    const honoFiles = [
+      'adapters/a/src/index.ts',
+      'adapters/b/index.ts',
+      'adapters/shared.ts',
+      'build/build.ts',
+      'src/index.ts',
+      'src/router/trie.ts',
+      'src/utils/url.ts',
+      'src/helper/cookie/index.ts',
+    ];
+    const hono = (
+      imports: Array<[string, string]> = [],
+      packages = honoPackages,
+      files = honoFiles,
+    ): FileGraph => ({ ...graph(files, imports), workspacePackages: packages });
+
+    it('groups root-package files by the folder rule and deeper packages one module each', () => {
+      const g = buildModuleGraph(
+        hono([
+          ['adapters/a/src/index.ts', 'src/index.ts'],
+          ['adapters/b/index.ts', 'src/helper/cookie/index.ts'],
+          ['src/index.ts', 'src/router/trie.ts'],
+          ['src/router/trie.ts', 'src/utils/url.ts'],
+          ['src/helper/cookie/index.ts', 'src/utils/url.ts'],
+        ]),
+        config(),
+      );
+      expect(g.fileToModule).toEqual({
+        'adapters/a/src/index.ts': 'adapters/a',
+        'adapters/b/index.ts': 'adapters/b',
+        'adapters/shared.ts': '(root)',
+        'build/build.ts': '(root)',
+        'src/helper/cookie/index.ts': 'helper',
+        'src/index.ts': '(root)',
+        'src/router/trie.ts': 'router',
+        'src/utils/url.ts': 'utils',
+      });
+      expect(g.modules).toEqual([
+        '(root)',
+        'adapters/a',
+        'adapters/b',
+        'helper',
+        'router',
+        'utils',
+      ]);
+      expect(g.edges).toEqual([
+        { from: '(root)', to: 'router', weight: 1 },
+        { from: 'adapters/a', to: '(root)', weight: 1 },
+        { from: 'adapters/b', to: 'helper', weight: 1 },
+        { from: 'helper', to: 'utils', weight: 1 },
+        { from: 'router', to: 'utils', weight: 1 },
+      ]);
+    });
+
+    it('matches the non-workspace result for root-package files', () => {
+      const rootOnly = honoFiles.filter((f) => !f.startsWith('adapters/'));
+      const withRoot = buildModuleGraph(hono([], honoPackages, rootOnly), config());
+      expect(withRoot).toEqual(buildModuleGraph(graph(rootOnly), config()));
+    });
+
+    it('uses root "." for the root package when it has no src/ (npm [".", "packages/*"])', () => {
+      const g = buildModuleGraph(
+        hono(
+          [],
+          [
+            { name: 'root', dir: '.' },
+            { name: 'a', dir: 'packages/a' },
+          ],
+          ['index.ts', 'lib/x.ts', 'packages/a/src/index.ts', 'packages/b/src/y.ts'],
+        ),
+        config(),
+      );
+      expect(g.fileToModule).toEqual({
+        'index.ts': '(root)',
+        'lib/x.ts': 'lib',
+        'packages/a/src/index.ts': 'packages/a',
+        'packages/b/src/y.ts': 'packages',
+      });
+    });
+
+    it('ignores src/ folders inside deeper packages when resolving the auto root', () => {
+      const g = buildModuleGraph(
+        hono(
+          [],
+          [
+            { name: 'root', dir: '.' },
+            { name: 'a', dir: 'src/a' },
+          ],
+          ['lib/x.ts', 'src/a/index.ts'],
+        ),
+        config(),
+      );
+      expect(g.fileToModule).toEqual({ 'lib/x.ts': 'lib', 'src/a/index.ts': 'src/a' });
+    });
+
+    it('prefixes a folder module with the root when its id would equal a package id', () => {
+      const g = buildModuleGraph(
+        hono(
+          [['src/router/trie.ts', 'router/index.ts']],
+          [
+            { name: 'root', dir: '.' },
+            { name: 'router-pkg', dir: 'router' },
+          ],
+          ['router/index.ts', 'src/router/trie.ts', 'src/utils/url.ts'],
+        ),
+        config(),
+      );
+      expect(g.fileToModule).toEqual({
+        'router/index.ts': 'router',
+        'src/router/trie.ts': 'src/router',
+        'src/utils/url.ts': 'utils',
+      });
+      expect(g.edges).toEqual([{ from: 'src/router', to: 'router', weight: 1 }]);
+    });
+
+    it('lets explicit module config win over the root-package rule', () => {
+      for (const modules of [{ root: 'src' }, { depth: 2 }, { groups: { a: ['adapters/**'] } }]) {
+        expect(buildModuleGraph(hono(), config(modules))).toEqual(
+          buildModuleGraph(graph(honoFiles), config(modules)),
+        );
+      }
+    });
+
+    it('is deterministic regardless of package and file order', () => {
+      const imports: Array<[string, string]> = [['adapters/a/src/index.ts', 'src/utils/url.ts']];
+      const a = buildModuleGraph(hono(imports), config());
+      const b = buildModuleGraph(
+        hono(imports, [...honoPackages].reverse(), [...honoFiles].reverse()),
+        config(),
+      );
+      expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+    });
+  });
+
   it('usesWorkspaceModules tells whether the workspace default applies', () => {
     expect(usesWorkspaceModules(config(), monorepo())).toBe(true);
     expect(usesWorkspaceModules(config(), graph(files))).toBe(false);

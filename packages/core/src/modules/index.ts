@@ -43,17 +43,32 @@ export function usesWorkspaceModules(config: ArchtideConfig, files: FileGraph): 
  * `modules.depth` folder segments below the root; anything else is `(root)`.
  * Monorepos with default module settings (see {@link usesWorkspaceModules}) get one module per
  * workspace package instead (id = package folder; innermost package wins; others `(root)`).
+ * When the repo root itself is a workspace package (dir `'.'`), its files (those outside every
+ * deeper package) keep the folder rule: `auto` root resolved from those files only, `depth` 1.
+ * If such a folder module id equals a package id (folder `src/router` vs package `router`), the
+ * folder module is prefixed with the root (`src/router`) so the two never merge.
  */
 export function buildModuleGraph(files: FileGraph, config: ArchtideConfig): ModuleGraph {
   const { depth, groups } = config.modules;
-  const root = resolveRoot(config.modules.root, files.files);
-  const rootPrefix = root === '.' ? '' : `${root}/`;
+  const workspaceMode = usesWorkspaceModules(config, files);
   // Longest dir first, so a nested package wins over its parent.
-  const packageDirs = usesWorkspaceModules(config, files)
+  const packageDirs = workspaceMode
     ? (files.workspacePackages ?? [])
         .map((p) => p.dir)
+        .filter((dir) => dir !== '.' && dir !== '')
         .sort((a, b) => b.length - a.length || compare(a, b))
     : undefined;
+  const packageOf = (file: FilePath): ModuleId | undefined =>
+    packageDirs?.find((dir) => file.startsWith(`${dir}/`));
+  const rootIsPackage =
+    workspaceMode && (files.workspacePackages ?? []).some((p) => p.dir === '.' || p.dir === '');
+  const packageIds = new Set(packageDirs);
+
+  const root = resolveRoot(
+    config.modules.root,
+    rootIsPackage ? files.files.filter((f) => packageOf(f) === undefined) : files.files,
+  );
+  const rootPrefix = root === '.' ? '' : `${root}/`;
 
   const groupMatchers = Object.entries(groups).map(
     ([id, globs]) => [id, picomatch(globs, { dot: true })] as const,
@@ -70,11 +85,19 @@ export function buildModuleGraph(files: FileGraph, config: ArchtideConfig): Modu
 
   function computeModule(file: FilePath): ModuleId {
     if (packageDirs !== undefined) {
-      return packageDirs.find((dir) => file.startsWith(`${dir}/`)) ?? ROOT_MODULE;
+      const pkg = packageOf(file);
+      if (pkg !== undefined) return pkg;
+      if (!rootIsPackage) return ROOT_MODULE;
+      const id = folderModule(file);
+      return packageIds.has(id) ? `${rootPrefix}${id}` : id;
     }
     for (const [id, isMatch] of groupMatchers) {
       if (isMatch(file)) return id;
     }
+    return folderModule(file);
+  }
+
+  function folderModule(file: FilePath): ModuleId {
     if (!file.startsWith(rootPrefix)) return ROOT_MODULE;
     const folders = file.slice(rootPrefix.length).split('/').slice(0, -1);
     if (folders.length === 0) return ROOT_MODULE;

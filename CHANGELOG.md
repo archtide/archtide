@@ -19,7 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Monorepo support: imports of workspace packages by name (npm, yarn and pnpm workspaces) are
   resolved to their source files, even when `exports` point at `dist/`. With no `modules` config,
   each workspace package is one module. PR diffs use the head layout on both sides, so adding a
-  package shows up as a new module instead of renaming everything.
+  package shows up as a new module instead of renaming everything. When the repository root is
+  itself a workspace package (pnpm `- '.'`, npm `"workspaces": [".", ...]`), its own code is
+  grouped by folder as in a single-package repo, and the other packages stay one module each.
 - New option `imports.typeOnly: include | ignore` (default `include`: no change in behavior).
 - Landing page: early-access block that works without a waitlist account, Open Graph metadata.
 

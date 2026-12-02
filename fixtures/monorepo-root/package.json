@@ -1,0 +1,19 @@
+{
+  "name": "minihono",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./router": {
+      "types": "./dist/types/router/index.d.ts",
+      "import": "./dist/router/index.js"
+    },
+    "./cookie": {
+      "types": "./dist/types/helper/cookie.d.ts",
+      "import": "./dist/helper/cookie.js"
+    }
+  }
+}

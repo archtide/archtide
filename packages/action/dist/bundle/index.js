@@ -255310,19 +255310,26 @@ const MANIFEST_ENTRY_FIELDS = ['source', 'module', 'main', 'types', 'typings'];
  * Detects npm/yarn/pnpm workspaces at `root` ('/' separators): root `package.json` `workspaces`
  * (array or `{ packages: [] }`), else `pnpm-workspace.yaml` `packages:`, else `lerna.json`
  * `packages`. Returns the packages sorted by `dir`; `[]` when the repo is not a monorepo.
+ * The repo root itself is a package (dir `'.'`) only when a pattern is literally `.` / `./`
+ * and at least one other package exists (a root-only workspace is not a monorepo).
  * Never throws on malformed manifests.
  */
 async function detectWorkspaces(root) {
-    const patterns = await readWorkspacePatterns(root);
+    const rootPkg = await readJson(`${root}/package.json`);
+    const patterns = await readWorkspacePatterns(root, rootPkg);
     if (patterns.length === 0)
         return [];
     const include = [];
     const ignore = ['**/node_modules/**'];
+    let rootListed = false;
     for (const raw of patterns) {
         const negated = raw.startsWith('!');
         const glob = normalizeDir(negated ? raw.slice(1) : raw);
-        if (glob === '')
+        if (glob === '') {
+            if (!negated)
+                rootListed = true;
             continue;
+        }
         (negated ? ignore : include).push(`${glob}/package.json`);
     }
     if (include.length === 0)
@@ -255342,12 +255349,17 @@ async function detectWorkspaces(root) {
         const json = await readJson(`${root}/${manifestPath}`);
         return toManifest(dir, json);
     }));
-    return packages
-        .filter((p) => p !== undefined)
-        .sort((a, b) => compare(a.dir, b.dir));
+    const found = packages.filter((p) => p !== undefined);
+    if (found.length === 0)
+        return [];
+    if (rootListed) {
+        const rootManifest = toManifest('.', rootPkg);
+        if (rootManifest !== undefined)
+            found.push(rootManifest);
+    }
+    return found.sort((a, b) => compare(a.dir, b.dir));
 }
-async function readWorkspacePatterns(root) {
-    const pkg = await readJson(`${root}/package.json`);
+async function readWorkspacePatterns(root, pkg) {
     if (isRecord(pkg)) {
         const ws = pkg.workspaces;
         const list = Array.isArray(ws) ? ws : isRecord(ws) ? ws.packages : undefined;
@@ -255430,7 +255442,7 @@ function createWorkspaceResolver(packages, files) {
                 return stem + ext;
         }
         for (const ext of SOURCE_EXTENSIONS) {
-            const index = `${stem}/index${ext}`;
+            const index = joinPath(stem, `index${ext}`);
             if (fileSet.has(index))
                 return index;
         }
@@ -255440,14 +255452,14 @@ function createWorkspaceResolver(packages, files) {
         const rel = external_node_path_namespaceObject.posix.normalize(target.replace(/\\/g, '/').replace(/^(\.\/)+/, ''));
         if (rel === '..' || rel.startsWith('../') || external_node_path_namespaceObject.posix.isAbsolute(rel))
             return undefined;
-        const direct = probe(rel === '.' ? pkg.dir : `${pkg.dir}/${rel}`);
+        const direct = probe(joinPath(pkg.dir, rel));
         if (direct !== undefined)
             return direct;
         let tail = rel.split('/');
         while (tail.length > 1 && OUTPUT_DIRS.has(tail[0] ?? '')) {
             tail = tail.slice(1);
             const rest = tail.join('/');
-            const hit = probe(`${pkg.dir}/src/${rest}`) ?? probe(`${pkg.dir}/${rest}`);
+            const hit = probe(joinPath(pkg.dir, `src/${rest}`)) ?? probe(joinPath(pkg.dir, rest));
             if (hit !== undefined)
                 return hit;
         }
@@ -255541,6 +255553,12 @@ function conditionTargets(value, captured) {
         ...keys.filter((k) => !CONDITION_ORDER.includes(k)),
     ];
     return ordered.flatMap((k) => conditionTargets(value[k], captured));
+}
+/** Joins repo-relative paths where `'.'` / `''` mean the repo root (`'.'` + `'.'` → `''`). */
+function joinPath(dir, rel) {
+    const head = dir === '.' ? '' : dir;
+    const tail = rel === '.' ? '' : rel;
+    return head === '' ? tail : tail === '' ? head : `${head}/${tail}`;
 }
 function stripExtension(file) {
     for (const ext of STRIPPED_EXTENSIONS) {
@@ -265597,17 +265615,26 @@ function usesWorkspaceModules(config, files) {
  * `modules.depth` folder segments below the root; anything else is `(root)`.
  * Monorepos with default module settings (see {@link usesWorkspaceModules}) get one module per
  * workspace package instead (id = package folder; innermost package wins; others `(root)`).
+ * When the repo root itself is a workspace package (dir `'.'`), its files (those outside every
+ * deeper package) keep the folder rule: `auto` root resolved from those files only, `depth` 1.
+ * If such a folder module id equals a package id (folder `src/router` vs package `router`), the
+ * folder module is prefixed with the root (`src/router`) so the two never merge.
  */
 function modules_buildModuleGraph(files, config) {
     const { depth, groups } = config.modules;
-    const root = resolveRoot(config.modules.root, files.files);
-    const rootPrefix = root === '.' ? '' : `${root}/`;
+    const workspaceMode = usesWorkspaceModules(config, files);
     // Longest dir first, so a nested package wins over its parent.
-    const packageDirs = usesWorkspaceModules(config, files)
+    const packageDirs = workspaceMode
         ? (files.workspacePackages ?? [])
             .map((p) => p.dir)
+            .filter((dir) => dir !== '.' && dir !== '')
             .sort((a, b) => b.length - a.length || modules_compare(a, b))
         : undefined;
+    const packageOf = (file) => packageDirs?.find((dir) => file.startsWith(`${dir}/`));
+    const rootIsPackage = workspaceMode && (files.workspacePackages ?? []).some((p) => p.dir === '.' || p.dir === '');
+    const packageIds = new Set(packageDirs);
+    const root = resolveRoot(config.modules.root, rootIsPackage ? files.files.filter((f) => packageOf(f) === undefined) : files.files);
+    const rootPrefix = root === '.' ? '' : `${root}/`;
     const groupMatchers = Object.entries(groups).map(([id, globs]) => [id, picomatch(globs, { dot: true })]);
     const cache = new Map();
     const moduleOf = (file) => {
@@ -265620,12 +265647,21 @@ function modules_buildModuleGraph(files, config) {
     };
     function computeModule(file) {
         if (packageDirs !== undefined) {
-            return packageDirs.find((dir) => file.startsWith(`${dir}/`)) ?? ROOT_MODULE;
+            const pkg = packageOf(file);
+            if (pkg !== undefined)
+                return pkg;
+            if (!rootIsPackage)
+                return ROOT_MODULE;
+            const id = folderModule(file);
+            return packageIds.has(id) ? `${rootPrefix}${id}` : id;
         }
         for (const [id, isMatch] of groupMatchers) {
             if (isMatch(file))
                 return id;
         }
+        return folderModule(file);
+    }
+    function folderModule(file) {
         if (!file.startsWith(rootPrefix))
             return ROOT_MODULE;
         const folders = file.slice(rootPrefix.length).split('/').slice(0, -1);

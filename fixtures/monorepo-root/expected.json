@@ -1,0 +1,32 @@
+{
+  "$comment": "Hand-written spec. Hono-like pnpm workspace whose ROOT is itself a package: pnpm-workspace.yaml lists '.' and 'adapters/*'. Zero config: adapters/a and adapters/b are one module each (id = package folder); files of the root package (outside every deeper package) keep the normal folder rule, so modules.root auto -> src and depth 1 give router/utils/helper/client, src/index.ts and build/build.ts are (root). Adapters import the root package by name 'minihono' through its exports map (dist/ mapped back to src/): '.' -> src/index.ts, './router' -> src/router/index.ts, './cookie' -> src/helper/cookie.ts. adapters/b imports @minihono/a via main. 'esbuild' is a registry package: dropped. *.test.* excluded. utils/cookie-name.ts -> helper/constants.ts closes a helper <-> utils cycle.",
+  "modules": ["(root)", "adapters/a", "adapters/b", "client", "helper", "router", "utils"],
+  "edges": [
+    { "from": "(root)", "to": "helper", "weight": 1 },
+    { "from": "(root)", "to": "router", "weight": 1 },
+    { "from": "adapters/a", "to": "(root)", "weight": 1 },
+    { "from": "adapters/a", "to": "router", "weight": 1 },
+    { "from": "adapters/b", "to": "adapters/a", "weight": 1 },
+    { "from": "adapters/b", "to": "helper", "weight": 1 },
+    { "from": "client", "to": "router", "weight": 1 },
+    { "from": "client", "to": "utils", "weight": 1 },
+    { "from": "helper", "to": "utils", "weight": 1 },
+    { "from": "router", "to": "utils", "weight": 1 },
+    { "from": "utils", "to": "helper", "weight": 1 }
+  ],
+  "fileToModule": {
+    "adapters/a/src/index.ts": "adapters/a",
+    "adapters/b/src/index.ts": "adapters/b",
+    "build/build.ts": "(root)",
+    "src/client/index.ts": "client",
+    "src/helper/constants.ts": "helper",
+    "src/helper/cookie.ts": "helper",
+    "src/index.ts": "(root)",
+    "src/router/index.ts": "router",
+    "src/utils/cookie-name.ts": "utils",
+    "src/utils/url.ts": "utils"
+  },
+  "unresolved": [],
+  "cycles": [["helper", "utils"]],
+  "violations": []
+}
