@@ -1,6 +1,6 @@
 {
   "name": "archtide",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "GitHub Action that draws your repo architecture in the README and comments dependency changes on every PR.",

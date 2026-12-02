@@ -1,6 +1,6 @@
 {
   "name": "@archtide/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Archtide engine: import graph, module graph, diff, cycles, rules and Mermaid render.",

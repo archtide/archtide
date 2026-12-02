@@ -4,7 +4,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-02
+
+First public release. Verified on GitHub by running the Action on its own repository: it commented
+once on a pull request that added a forbidden dependency, failed the check, then updated the same
+comment and passed once the dependency was removed.
 
 ### Added
 
@@ -45,6 +49,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Known issues
 
+- Imports of other workspace packages by package name (for example `@scope/pkg` in a monorepo)
+  are treated as external packages and are not drawn as dependencies. Relative imports between
+  packages are followed. Only the root `tsconfig.json` is read. Monorepo support is planned.
 - Mermaid labels only escape `"`. A folder name containing `#…;` (read as an entity code) or
   backticks may render oddly in the diagram (review suspicion S6).
 - When a very large comment is truncated, the cut can land inside a Markdown code span, which
