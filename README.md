@@ -1,8 +1,11 @@
 # Archtide
 
+[![architecture](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/archtide/archtide/main/.archtide/badge.json)](https://github.com/archtide/archtide)
+
 **Your repo draws its own architecture diagram and tells you on every PR when it changes.**
 
-![Archtide commenting on a pull request that adds a forbidden ui → db dependency](docs/assets/demo.gif)
+<!-- TODO: replace with docs/assets/demo.gif once recorded (see docs/gif-script.md, kept locally) -->
+![Archtide commenting on a pull request that adds a forbidden ui → db dependency](apps/landing/og.png)
 
 ## Why?
 
