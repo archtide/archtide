@@ -43,10 +43,64 @@
     });
   });
 
-  // --- Waitlist form ---
+  // --- Copy buttons ---
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    var target = document.querySelector(button.getAttribute("data-copy"));
+    var live = button.parentNode.querySelector("[data-copy-status]");
+    var timer;
+    function done(ok) {
+      button.textContent = ok ? "Copied" : "Press Ctrl+C to copy";
+      button.classList.toggle("is-done", ok);
+      if (live) live.textContent = ok ? "Copied the workflow to the clipboard" : "Copy failed. Select the text and press Ctrl+C.";
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        button.textContent = "Copy";
+        button.classList.remove("is-done");
+        if (live) live.textContent = "";
+      }, 2000);
+    }
+    function fallback(text) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(area);
+      done(ok);
+    }
+    button.addEventListener("click", function () {
+      if (!target) return;
+      var text = target.textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallback(text); });
+      } else {
+        fallback(text);
+      }
+    });
+  });
+
+  // --- Waitlist: one switch, config.js only ---
+  // An empty endpoint or the YOUR_FORM_ID placeholder means "not configured":
+  // show the early-access actions instead of a form that cannot save anything.
+  var endpoint = (config.WAITLIST_ENDPOINT || "").trim();
+  var configured = endpoint !== "" && endpoint.indexOf(PLACEHOLDER) === -1;
+  document.documentElement.setAttribute("data-waitlist-state", configured ? "form" : "early-access");
+
+  var earlyBlock = document.querySelector("[data-early-access]");
+  var earlyCopy = document.querySelector("[data-early-copy]");
+  var formCopy = document.querySelector("[data-form-copy]");
+  var heading = document.querySelector("[data-waitlist-title]");
   var form = document.querySelector("[data-waitlist]");
-  if (!form) return;
-  var endpoint = config.WAITLIST_ENDPOINT || "";
+  if (earlyBlock) earlyBlock.hidden = configured;
+  if (earlyCopy) earlyCopy.hidden = configured;
+  if (formCopy) formCopy.hidden = !configured;
+  if (heading) heading.textContent = configured ? "Get on the waitlist" : "Early access";
+  if (form) form.hidden = !configured;
+  if (!form || !configured) return;
   form.action = endpoint;
 
   var email = form.querySelector("#email");
@@ -86,11 +140,6 @@
     var problem = emailProblem();
     showFieldError(problem);
     if (problem) { email.focus(); return; }
-
-    if (!endpoint || endpoint.indexOf(PLACEHOLDER) !== -1) {
-      showStatus("error", "The waitlist isn’t connected yet. Set WAITLIST_ENDPOINT in config.js to your Formspree form URL.");
-      return;
-    }
 
     submit.disabled = true;
     submit.textContent = "Joining…";

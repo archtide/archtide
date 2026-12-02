@@ -23,8 +23,9 @@
   --gh-amber: #bf8700;
   --gh-edge: #8c959f;
 
-  --font: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  /* System stacks only: nothing is fetched from a third party at runtime. */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --radius-control: 8px;
   --radius-card: 12px;
@@ -533,6 +534,7 @@ h2 {
 
 /* Waitlist */
 .waitlist__inner { display: grid; gap: 32px; }
+.waitlist__inner > * { min-width: 0; }
 @media (min-width: 960px) {
   .waitlist__inner { grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
 }
@@ -568,6 +570,86 @@ h2 {
 .form__status.is-ok { background: #dafbe1; color: #0f5323; }
 .form__status.is-error { background: #ffebe9; color: #86181d; }
 
+/* Early access actions (shown until a real endpoint is configured) */
+.actions { display: grid; gap: 12px; padding: 0; margin: 0; list-style: none; max-width: 520px; }
+.actions[hidden], .form[hidden], [data-early-copy][hidden], [data-form-copy][hidden] { display: none; }
+.action {
+  display: grid;
+  gap: 4px;
+  padding: 16px 20px;
+  border: 1px solid rgba(20, 34, 48, 0.2);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.action:hover { border-color: var(--navy); background: #f9fbfc; }
+.action__name { font-weight: 600; font-size: 17px; }
+.action__name::after { content: " ↗"; color: var(--muted); font-weight: 400; }
+.action__text { color: var(--ink-2); font-size: 15px; line-height: 1.45; }
+
+/* Install snippet */
+.install { margin-top: 56px; max-width: 760px; }
+.install__head h3 { font-size: 22px; font-weight: 600; line-height: 1.3; }
+.waitlist .install__head p { margin-top: 4px; }
+.install code { font-size: 0.88em; }
+.code { margin-top: 16px; border-radius: 10px; background: #14212e; color: #e6edf3; overflow: hidden; }
+.code__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.code__file { font-family: var(--mono); font-size: 13px; color: #b4c0cc; }
+.code__copy {
+  min-height: 40px;
+  min-width: 72px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: #fff;
+  font: 500 14px/1 var(--font);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.code__copy:hover { background: rgba(255, 255, 255, 0.1); }
+.code__copy.is-done { background: #dafbe1; border-color: #dafbe1; color: #0f5323; }
+.code :focus-visible { outline-color: #8fbfee; }
+.code__pre {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.code__pre code { font-size: inherit; }
+.install__note { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.waitlist .install__note { max-width: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Footer */
 .foot { padding: 32px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .foot__inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.foot__links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.foot__links a { display: inline-flex; align-items: center; min-height: 32px; color: var(--ink-2); }
+.foot__links a:hover { color: var(--ink); }
+
+/* Respect reduced motion for every transition, not only the demo */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+}

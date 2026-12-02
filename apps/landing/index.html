@@ -5,9 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Archtide: your architecture diagram is lying</title>
   <meta name="description" content="A GitHub Action that keeps a live dependency diagram in your README and comments on every pull request with the dependencies it changes.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="canonical" href="https://archtide.github.io/archtide/">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#eef1f4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231c3a5b' stroke-width='1.8' stroke-linejoin='round'%3E%3Crect x='8' y='2' width='8' height='6' rx='1.5'/%3E%3Crect x='2' y='16' width='8' height='6' rx='1.5'/%3E%3Crect x='14' y='16' width='8' height='6' rx='1.5'/%3E%3Cpath d='M12 8v4M6 16v-4h12v4'/%3E%3C/svg%3E">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Archtide">
+  <meta property="og:title" content="Archtide: your architecture diagram is lying">
+  <meta property="og:description" content="A GitHub Action that keeps a live dependency diagram in your README and comments on every pull request with the dependencies it changes.">
+  <meta property="og:url" content="https://archtide.github.io/archtide/">
+  <meta property="og:image" content="https://archtide.github.io/archtide/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A GitHub pull request where Archtide flags a forbidden ui to db dependency in red.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Archtide: your architecture diagram is lying">
+  <meta name="twitter:description" content="A GitHub Action that keeps a live dependency diagram in your README and comments on every pull request with the dependencies it changes.">
+  <meta name="twitter:image" content="https://archtide.github.io/archtide/og.png">
+  <meta name="twitter:image:alt" content="A GitHub pull request where Archtide flags a forbidden ui to db dependency in red.">
+
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
 </head>
@@ -29,8 +46,10 @@
         <a href="#demo">Demo</a>
         <a href="#how">How it works</a>
         <a href="#plans">Plans</a>
+        <a href="https://github.com/archtide/archtide#readme">Docs</a>
+        <a href="https://github.com/archtide/archtide">GitHub</a>
       </nav>
-      <a class="btn btn--small" href="#waitlist">Join the waitlist</a>
+      <a class="btn btn--small" href="#install">Install</a>
     </div>
   </header>
 
@@ -45,10 +64,10 @@
             Forbid <code class="edge">ui → db</code> once, and the check fails before it merges.
           </p>
           <div class="hero__actions">
-            <a class="btn" href="#waitlist">Join the waitlist</a>
+            <a class="btn" href="#install">Add it to your repo</a>
             <a class="link" href="#demo">See it on a pull request</a>
           </div>
-          <p class="hero__note">Free GitHub Action for open source. TypeScript and JavaScript first.</p>
+          <p class="hero__note">Free GitHub Action for open source, MIT license. TypeScript and JavaScript first.</p>
         </div>
       </div>
     </section>
@@ -174,10 +193,8 @@
         <ol class="steps">
           <li class="step">
             <h3>Add the Action to a workflow</h3>
-            <p>Three lines of YAML in any workflow that runs on pull requests. No server, no account.</p>
-            <pre class="snip"><code>steps:
-  - uses: actions/checkout@v4
-  - uses: <span data-slug>archtide/archtide@v0</span></code></pre>
+            <p>One step in a workflow that runs on pull requests. No server, no account. <a class="link" href="#install">Full workflow</a></p>
+            <pre class="snip"><code>- uses: <span data-slug>archtide/archtide@v0</span></code></pre>
           </li>
           <li class="step">
             <h3>Get a diagram in your README</h3>
@@ -225,21 +242,46 @@
               <li>Private repositories</li>
               <li>As many rules as your layers need</li>
               <li>History of how your architecture changes</li>
-              <li>Slack and Teams alerts</li>
+              <li>An AI summary of each pull request</li>
             </ul>
-            <a class="link" href="#waitlist" data-role-pick="Engineering manager">Request early access</a>
+            <a class="link" href="#waitlist" data-role-pick="Engineering manager">Follow the Pro plan</a>
           </article>
         </div>
       </div>
     </section>
 
     <section class="waitlist" id="waitlist" aria-labelledby="waitlist-title">
-      <div class="wrap waitlist__inner">
+      <div class="wrap">
+      <div class="waitlist__inner">
         <div>
-          <h2 id="waitlist-title">Get on the waitlist</h2>
-          <p>We’ll email you when the Action is ready to install on your repositories.</p>
+          <h2 id="waitlist-title" data-waitlist-title>Early access</h2>
+          <p data-early-copy>The Action works today and is free for public repositories. The paid plan for private repositories is still being built, and following the project is the way to hear about it.</p>
+          <p data-form-copy hidden>We’ll email you when the paid plan is ready for your repositories.</p>
         </div>
-        <form class="form" method="POST" data-waitlist novalidate>
+
+        <!-- Shown while WAITLIST_ENDPOINT in config.js is empty or a placeholder. -->
+        <ul class="actions" data-early-access>
+          <li>
+            <a class="action" href="https://github.com/archtide/archtide">
+              <span class="action__name">Star the repo</span>
+              <span class="action__text">Stars show us who wants this. github.com/archtide/archtide</span>
+            </a>
+          </li>
+          <li>
+            <a class="action" href="https://github.com/archtide/archtide/releases">
+              <span class="action__name">Watch → Releases</span>
+              <span class="action__text">On the repo, select Watch, then Custom, then Releases. GitHub emails you when a version ships.</span>
+            </a>
+          </li>
+          <li>
+            <a class="action" href="https://github.com/archtide/archtide/discussions">
+              <span class="action__name">Join the discussion</span>
+              <span class="action__text">Ask a question, or tell us which rule you’d forbid first.</span>
+            </a>
+          </li>
+        </ul>
+
+        <form class="form" method="POST" data-waitlist hidden novalidate>
           <div class="field">
             <label for="email">Work email</label>
             <input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-error">
@@ -260,12 +302,43 @@
           <p class="form__status" role="status" aria-live="polite" data-status hidden></p>
         </form>
       </div>
+
+      <div class="install" id="install">
+        <div class="install__head">
+          <h3>Install it today</h3>
+          <p>Create <code>.github/workflows/architecture.yml</code>, then open a pull request.</p>
+        </div>
+        <div class="code">
+          <div class="code__bar">
+            <span class="code__file">architecture.yml</span>
+            <button class="code__copy" type="button" data-copy="#install-code">Copy</button>
+            <span class="sr-only" role="status" aria-live="polite" data-copy-status></span>
+          </div>
+          <pre class="code__pre" tabindex="0"><code id="install-code">on: [pull_request, push]
+permissions: { contents: write, pull-requests: write, checks: write }
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: <span data-slug>archtide/archtide@v0</span></code></pre>
+        </div>
+        <p class="install__note"><code>fetch-depth: 0</code> lets the Action compare the pull request with its base commit. Use the <code>pull_request</code> event; <code>pull_request_target</code> is not supported in v0.1.0.</p>
+      </div>
+      </div>
     </section>
   </main>
 
   <footer class="foot">
     <div class="wrap foot__inner">
       <span><span data-name>Archtide</span>, an open source GitHub Action</span>
+      <nav class="foot__links" aria-label="Project">
+        <a href="https://github.com/archtide/archtide">GitHub</a>
+        <a href="https://github.com/archtide/archtide#readme">Docs</a>
+        <a href="https://github.com/archtide/archtide/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/archtide/archtide/discussions">Discussions</a>
+      </nav>
       <span>© 2026</span>
     </div>
   </footer>

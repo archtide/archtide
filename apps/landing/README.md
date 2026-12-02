@@ -7,7 +7,9 @@ apps/landing/
 ├─ index.html     page markup, including the inline SVG dependency graph
 ├─ styles.css     all styles and the demo animation
 ├─ config.js      product name, Action slug and waitlist endpoint (edit this one)
-├─ main.js        name injection, demo pause/play, waitlist form
+├─ main.js        name injection, demo pause/play, copy button, waitlist switch
+├─ og.png         1200x630 social preview
+├─ robots.txt
 └─ screenshots/   Playwright captures at 375 px and 1280 px
 ```
 
@@ -22,7 +24,16 @@ The name is provisional. Change `PRODUCT_NAME` in `config.js` and every element 
 3. In `config.js`, replace `https://formspree.io/f/YOUR_FORM_ID` in `WAITLIST_ENDPOINT` with it.
 4. Deploy, then submit a test email from the live page and confirm it appears in Formspree. (Formspree may ask you to confirm the first submission by email.)
 
-The form posts with `fetch()` and `Accept: application/json`, so success and error messages show inline without a reload. Fields sent: `email` (required) and `role` (optional). Any provider that accepts a form POST and returns a 2xx works (Tally, Buttondown, Getform); only the URL changes. While the placeholder is still in place, submitting shows an inline notice instead of sending anything.
+The page switches automatically, with no other edit. `main.js` treats an empty `WAITLIST_ENDPOINT`, or one that still contains `YOUR_FORM_ID`, as "not configured":
+
+- **Not configured (today):** the email form is hidden. The "Early access" block shows three real actions instead: star the repo, Watch → Releases (with the one-line steps), and join GitHub Discussions. The install snippet sits below it.
+- **Configured:** the "Early access" block is hidden and the form (email plus optional role, inline success and error messages) is shown.
+
+The form posts with `fetch()` and `Accept: application/json`, so messages show inline without a reload. Fields sent: `email` (required) and `role` (optional). Any provider that accepts a form POST and returns a 2xx works (Tally, Buttondown, Getform); only the URL changes.
+
+## Social preview image
+
+`og.png` (1200×630) is a Playwright capture of the PR mock, used by the Open Graph and Twitter card tags. Regenerate it if the mock changes. The `og:image` and canonical URLs in `index.html` are absolute (`https://archtide.github.io/archtide/`); update them if you add a custom domain.
 
 ## Deploy to GitHub Pages
 
@@ -82,6 +93,7 @@ Taken with Playwright (Chromium) at 375 px and 1280 px, full page, with `?still`
 
 - `screenshots/landing-375.png`, `screenshots/landing-1280.png`: full page
 - `screenshots/demo-375-mid.png`, `screenshots/demo-1280-mid.png`: demo 4 s into the loop
-- `screenshots/waitlist-375.png`, `screenshots/waitlist-1280.png`: form after submitting with the placeholder endpoint
+- `screenshots/early-access-375.png`, `screenshots/early-access-1280.png`: the waitlist section as shipped (placeholder endpoint)
+- `screenshots/form-375.png`, `screenshots/form-1280.png`: the same section with a fake endpoint, showing the form state
 
 Neither width scrolls horizontally (`scrollWidth` equals the viewport width).
