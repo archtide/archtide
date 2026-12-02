@@ -1,7 +1,7 @@
 ---
 name: landing-builder
 description: Builds Archtide's landing page, waitlist, pricing page and (in Phase 3) the web dashboard.
-tools: Read, Write, Edit, Glob, Grep, Bash
+model: sonnet
 ---
 
 You are Archtide's frontend developer.

@@ -7,14 +7,57 @@ describe('loadConfig defaults', () => {
     (text) => {
       expect(loadConfig(text)).toEqual({
         version: 1,
-        include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
-        exclude: ['**/node_modules/**', '**/dist/**', '**/*.test.*', '**/*.spec.*'],
+        include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}', '**/*.py'],
+        exclude: [
+          '**/node_modules/**',
+          '**/dist/**',
+          '**/*.test.*',
+          '**/*.spec.*',
+          '**/__pycache__/**',
+          '**/.venv/**',
+          '**/venv/**',
+          '**/site-packages/**',
+          '**/__tests__/**',
+          '**/benchmarks/**',
+          '**/*.bench.*',
+        ],
         modules: { root: 'auto', depth: 1, groups: {} },
+        imports: { typeOnly: 'include' },
         rules: [],
         readme: { path: 'README.md', enabled: true },
       });
     },
   );
+
+  it('includes Python files but keeps Python tests (test_*.py, tests/) by default', () => {
+    const config = loadConfig(undefined);
+    expect(config.include).toContain('**/*.py');
+    expect(config.exclude).not.toContain('**/tests/**');
+    expect(config.exclude.some((glob) => glob.includes('test_'))).toBe(false);
+  });
+
+  it('keeps DEFAULT_CONFIG and loadConfig(undefined) consistent', () => {
+    const config = loadConfig(undefined);
+    expect(config.include).toEqual(DEFAULT_CONFIG.include);
+    expect(config.exclude).toEqual(DEFAULT_CONFIG.exclude);
+  });
+
+  it('excludes tests folders and benchmarks by default, but keeps examples/', () => {
+    const { exclude } = loadConfig(undefined);
+    expect(exclude).toEqual(
+      expect.arrayContaining(['**/__tests__/**', '**/benchmarks/**', '**/*.bench.*']),
+    );
+    expect(exclude.some((glob) => glob.includes('example'))).toBe(false);
+  });
+
+  it('keeps type-only imports by default', () => {
+    expect(loadConfig(undefined).imports).toEqual({ typeOnly: 'include' });
+    expect(DEFAULT_CONFIG.imports).toEqual({ typeOnly: 'include' });
+  });
+
+  it.each(['include', 'ignore'] as const)('reads imports.typeOnly: %s', (value) => {
+    expect(loadConfig(`imports:\n  typeOnly: ${value}\n`).imports).toEqual({ typeOnly: value });
+  });
 
   it('fills missing nested fields with defaults', () => {
     const config = loadConfig('modules:\n  depth: 2\nreadme:\n  enabled: false\n');
@@ -58,6 +101,7 @@ readme:
         depth: 2,
         groups: { ui: ['src/components/**', 'src/pages/**'], db: ['src/db/**'] },
       },
+      imports: { typeOnly: 'include' },
       rules: [{ kind: 'forbid', from: 'ui', to: 'db', raw: 'ui -> db' }],
       readme: { path: 'docs/ARCH.md', enabled: true },
     });
@@ -148,6 +192,16 @@ describe('invalid config', () => {
 
   it('rejects groups with non-string globs', () => {
     expect(errorOf('modules:\n  groups:\n    ui: [1]\n').message).toContain('modules.groups.ui');
+  });
+
+  it('rejects an unknown imports.typeOnly value, naming the field and line', () => {
+    const err = errorOf('version: 1\nimports:\n  typeOnly: skip\n');
+    expect(err.message).toContain('imports.typeOnly');
+    expect(err.issues[0]).toMatchObject({ path: 'imports.typeOnly', line: 3 });
+  });
+
+  it('rejects unknown keys under imports', () => {
+    expect(errorOf('imports:\n  typeonly: ignore\n').message).toContain('typeonly');
   });
 
   it('rejects empty readme path', () => {

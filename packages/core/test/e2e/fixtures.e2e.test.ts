@@ -34,11 +34,12 @@ interface ExpectedFixture extends ModuleGraph {
   violations: Violation[];
 }
 
-const FIXTURES = ['small', 'medium', 'cycle-base', 'cycle'] as const;
+const FIXTURES = ['small', 'medium', 'cycle-base', 'cycle', 'python', 'mixed', 'monorepo'] as const;
 type FixtureName = (typeof FIXTURES)[number];
 
-const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
-const EXCLUDED_BY_DEFAULT = /\.(test|spec)\./;
+const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py)$/;
+// Mirrors the default `exclude` globs that the fixtures exercise.
+const EXCLUDED_BY_DEFAULT = /\.(test|spec|bench)\.|(^|\/)(__tests__|benchmarks)\//;
 
 function fixtureDir(name: FixtureName): string {
   return join(FIXTURES_DIR, name);

@@ -19,7 +19,12 @@ export {
   DEFAULT_CONFIG,
   type ConfigIssue,
 } from './config/index.js';
-export { buildModuleGraph, resolveRoot, ROOT_MODULE } from './modules/index.js';
+export {
+  buildModuleGraph,
+  resolveRoot,
+  usesWorkspaceModules,
+  ROOT_MODULE,
+} from './modules/index.js';
 export { findCycles, diffGraphs } from './analysis/index.js';
 export { evaluateRules } from './rules/index.js';
 export {
@@ -32,6 +37,7 @@ export {
   README_START_MARKER,
   README_END_MARKER,
   renderPrComment,
+  renderBadge,
   PR_COMMENT_MARKER,
   GITHUB_COMMENT_LIMIT,
   MAX_VIOLATION_FILES,

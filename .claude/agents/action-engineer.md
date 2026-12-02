@@ -1,7 +1,8 @@
 ---
 name: action-engineer
 description: Engineer for Archtide's GitHub Action (packages/action, action.yml) — GitHub API integration, PR comment, check, README update, packaging and release.
-tools: Read, Write, Edit, Glob, Grep, Bash
+model: opus
+tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 ---
 
 You are Archtide's GitHub Action engineer.

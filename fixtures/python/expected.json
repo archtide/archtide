@@ -1,0 +1,37 @@
+{
+  "$comment": "Hand-written spec. Zero config Python src layout: root auto -> src, depth 1, top-level packages resolved against src/. Deliberate api -> db shortcut (api/routes.py imports db.session). Imports in docstrings, comments and strings do not count; the TYPE_CHECKING import does. `from models import Order` is an attribute import -> models/__init__.py. Stdlib and third-party imports are dropped. Weight = distinct (from,to) file pairs across modules.",
+  "modules": ["(root)", "api", "db", "models", "services", "utils"],
+  "edges": [
+    { "from": "(root)", "to": "api", "weight": 1 },
+    { "from": "(root)", "to": "utils", "weight": 1 },
+    { "from": "api", "to": "db", "weight": 1 },
+    { "from": "api", "to": "models", "weight": 2 },
+    { "from": "api", "to": "services", "weight": 2 },
+    { "from": "db", "to": "models", "weight": 2 },
+    { "from": "db", "to": "utils", "weight": 1 },
+    { "from": "services", "to": "db", "weight": 2 },
+    { "from": "services", "to": "models", "weight": 2 },
+    { "from": "services", "to": "utils", "weight": 1 }
+  ],
+  "fileToModule": {
+    "src/api/__init__.py": "api",
+    "src/api/routes.py": "api",
+    "src/api/schemas.py": "api",
+    "src/db/__init__.py": "db",
+    "src/db/repository.py": "db",
+    "src/db/session.py": "db",
+    "src/main.py": "(root)",
+    "src/models/__init__.py": "models",
+    "src/models/order.py": "models",
+    "src/models/user.py": "models",
+    "src/services/__init__.py": "services",
+    "src/services/orders.py": "services",
+    "src/services/users.py": "services",
+    "src/utils/__init__.py": "utils",
+    "src/utils/config.py": "utils",
+    "src/utils/money.py": "utils"
+  },
+  "unresolved": [{ "from": "src/utils/money.py", "specifier": ".currency" }],
+  "cycles": [],
+  "violations": []
+}

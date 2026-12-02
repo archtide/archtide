@@ -5,6 +5,11 @@ export interface FileGraph {
   files: FilePath[];
   imports: Array<{ from: FilePath; to: FilePath }>; // only resolved internal imports
   unresolved: Array<{ from: FilePath; specifier: string }>;
+  /**
+   * npm/yarn/pnpm workspace packages found by `parseProject` (sorted by `dir`); absent when the
+   * repo is not a monorepo. `dir` is relative to the repo root, '/' separators.
+   */
+  workspacePackages?: Array<{ name: string; dir: string }>;
 }
 
 export interface ModuleEdge {
@@ -38,6 +43,12 @@ export interface ArchtideConfig {
   include: string[];
   exclude: string[];
   modules: { root: string; depth: number; groups: Record<ModuleId, string[]> };
+  /**
+   * `typeOnly: 'ignore'` drops imports whose specifiers are all type-only (`import type`,
+   * `export type … from`, `import { type A }`). `loadConfig` always fills it (default
+   * `'include'`); absent is treated as `'include'`.
+   */
+  imports?: { typeOnly: 'include' | 'ignore' };
   rules: Rule[];
   readme: { path: string; enabled: boolean };
 }

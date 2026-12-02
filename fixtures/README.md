@@ -13,8 +13,10 @@ These files are never compiled or linted (root eslint/prettier ignore `fixtures/
 - `modules.root: auto` → `src` (every fixture keeps its code under `src/`). Files directly in
   `src/` belong to `(root)`.
 - `depth: 1`: the module is the first folder under `src/`; `groups` take precedence.
-- Default excludes apply: `**/*.test.*` and `**/*.spec.*` are not analyzed and do not appear in
-  `fileToModule`.
+- Default excludes apply: `**/*.test.*`, `**/*.spec.*`, `**/__tests__/**`, `**/benchmarks/**`
+  and `**/*.bench.*` are not analyzed and do not appear in `fileToModule`.
+- Workspaces (`monorepo`): with no `modules` config, each workspace package is one module whose
+  id is its folder (`packages/server`); files outside every package are `(root)`.
 - Edge weight = number of distinct `(from file, to file)` import pairs crossing two modules.
   Imports inside one module produce no edge. Bare package imports are dropped.
 - `modules` sorted; `edges` sorted by `from`, then `to` (plain code-unit order, so `(root)`
@@ -33,3 +35,6 @@ These files are never compiled or linted (root eslint/prettier ignore `fixtures/
 | `medium`     | `tsconfig.json` `baseUrl` + `@/*` alias, barrels (`app`, `components`, `utils`), `.js` importing `.ts` with a `.js` extension, `require()`, dynamic `import()`, an unresolved relative import, a bare package import, excluded test files, `groups` + `depth: 1`, `(root)`. |
 | `cycle-base` | Pre-PR state of `cycle`: no cycle, rule respected, has a `legacy` module the PR removes.                                                                                                                                                                                  |
 | `cycle`      | `ui → services → ui` cycle, `forbid: ui -> db` violated, new `logging` module. `diff.expected.json` specifies `diffGraphs(cycle-base, cycle)`.                                                                                                                            |
+| `python`     | Python `src/` layout with `__init__.py` packages, relative imports, an `api → db` shortcut and one unresolved relative import.                                                                                                                                            |
+| `mixed`      | A TypeScript folder and a Python folder in one repo.                                                                                                                                                                                                                      |
+| `monorepo`   | npm workspaces (`packages/*`, `apps/*`) with zero module config: one module per package (id = package folder), imports by package name via an `exports` map into `dist/` (mapped back to `src/`), `main` → `src/index.ts` and the `src/index.ts` fallback, `scripts/` in `(root)`, excluded `__tests__/`, `forbid: apps/* -> packages/server` violated. |

@@ -1,0 +1,36 @@
+{
+  "$comment": "Hand-written spec. npm workspaces (packages/*, apps/*), zero module config: one module per workspace package, id = package folder; scripts/ is outside every package -> (root). Cross-package imports are by package name: @mono/core via an exports map pointing at dist/ (mapped back to src/), @mono/server via main -> src/index.ts, @mono/client via the src/index.ts fallback. `react` is a registry package: dropped, not unresolved. packages/core/src/__tests__/ and *.test.* are excluded by default. apps/web/src/admin.ts -> @mono/server violates `forbid: apps/* -> packages/server`.",
+  "modules": ["(root)", "apps/web", "packages/client", "packages/core", "packages/server"],
+  "edges": [
+    { "from": "(root)", "to": "packages/core", "weight": 1 },
+    { "from": "apps/web", "to": "packages/client", "weight": 1 },
+    { "from": "apps/web", "to": "packages/server", "weight": 1 },
+    { "from": "packages/client", "to": "packages/core", "weight": 1 },
+    { "from": "packages/client", "to": "packages/server", "weight": 1 },
+    { "from": "packages/server", "to": "packages/core", "weight": 2 }
+  ],
+  "fileToModule": {
+    "apps/web/src/admin.ts": "apps/web",
+    "apps/web/src/main.ts": "apps/web",
+    "packages/client/src/index.ts": "packages/client",
+    "packages/core/src/index.ts": "packages/core",
+    "packages/core/src/math.ts": "packages/core",
+    "packages/server/src/index.ts": "packages/server",
+    "packages/server/src/routes.ts": "packages/server",
+    "scripts/release.ts": "(root)"
+  },
+  "unresolved": [],
+  "cycles": [],
+  "violations": [
+    {
+      "rule": {
+        "kind": "forbid",
+        "from": "apps/*",
+        "to": "packages/server",
+        "raw": "apps/* -> packages/server"
+      },
+      "edge": { "from": "apps/web", "to": "packages/server", "weight": 1 },
+      "files": [{ "from": "apps/web/src/admin.ts", "to": "packages/server/src/index.ts" }]
+    }
+  ]
+}

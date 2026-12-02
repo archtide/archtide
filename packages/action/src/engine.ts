@@ -29,6 +29,10 @@ export interface Engine {
     mermaid: string,
     opts?: { existingViolations?: Violation[]; notes?: string[] },
   ): string;
+  renderBadge(
+    graph: ModuleGraph,
+    violations: Violation[],
+  ): { schemaVersion: 1; label: string; message: string; color: string };
 }
 
 export const ENGINE_FUNCTIONS = [
@@ -41,6 +45,7 @@ export const ENGINE_FUNCTIONS = [
   'renderMermaid',
   'injectIntoReadme',
   'renderPrComment',
+  'renderBadge',
 ] as const satisfies ReadonlyArray<keyof Engine>;
 
 /**
@@ -50,9 +55,7 @@ export const ENGINE_FUNCTIONS = [
 export function toEngine(mod: Record<string, unknown>): Engine {
   const missing = ENGINE_FUNCTIONS.filter((name) => typeof mod[name] !== 'function');
   if (missing.length > 0) {
-    throw new Error(
-      `@archtide/core engine not implemented yet (missing: ${missing.join(', ')}).`,
-    );
+    throw new Error(`@archtide/core engine not implemented yet (missing: ${missing.join(', ')}).`);
   }
   return mod as unknown as Engine;
 }
@@ -68,6 +71,7 @@ const realEngine: Engine = {
   renderMermaid: coreApi.renderMermaid,
   injectIntoReadme: coreApi.injectIntoReadme,
   renderPrComment: coreApi.renderPrComment,
+  renderBadge: coreApi.renderBadge,
 };
 
 /** Returns the real engine from `@archtide/core` (statically bound). */

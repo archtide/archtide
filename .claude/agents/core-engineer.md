@@ -1,7 +1,8 @@
 ---
 name: core-engineer
 description: Engineer for Archtide's TypeScript engine (packages/core) — import parser, module graph, diff, cycles, rules and Mermaid rendering.
-tools: Read, Write, Edit, Glob, Grep, Bash
+model: opus
+tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 ---
 
 You are Archtide's engine engineer.

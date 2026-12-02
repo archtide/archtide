@@ -240960,7 +240960,7 @@ __webpack_unused_export__ = cst;
 __webpack_unused_export__ = lexer.Lexer;
 exports.HN = lineCounter.LineCounter;
 __webpack_unused_export__ = parser.Parser;
-__webpack_unused_export__ = publicApi.parse;
+exports.qg = publicApi.parse;
 __webpack_unused_export__ = publicApi.parseAllDocuments;
 exports.Tp = publicApi.parseDocument;
 __webpack_unused_export__ = publicApi.stringify;
@@ -254921,7 +254921,677 @@ function normalizeOptions(options, configName) {
     return result;
 }
 //# sourceMappingURL=compilerOptions.js.map
+;// CONCATENATED MODULE: ../core/dist/parser/python.js
+const IDENT = String.raw `[\p{ID_Start}_][\p{ID_Continue}]*`;
+const DOTTED = String.raw `${IDENT}(?:\s*\.\s*${IDENT})*`;
+/** An import statement at the start of a segment or right after a compound header (`try:`). */
+const STATEMENT = new RegExp(String.raw `(?:^|:)\s*((?:import|from)(?!\p{ID_Continue}).*)$`, 'su');
+const IMPORT = new RegExp(String.raw `^import\s*(.*)$`, 'su');
+const FROM = new RegExp(String.raw `^from\s*((?:\.\s*)*)(?:(${DOTTED})\s+|\s*)import(?!\p{ID_Continue})\s*(.*)$`, 'su');
+const LEADING_DOTTED = new RegExp(`^(${DOTTED})`, 'u');
+const LEADING_IDENT = new RegExp(`^(${IDENT})`, 'u');
+const LITERAL_MODULE = new RegExp(`^(\\.*)(${IDENT}(?:\\.${IDENT})*)?$`, 'u');
+/** `__import__("x")`, `importlib.import_module("x")`, `import_module("x")`; strings are `"<index>"`. */
+const DYNAMIC = /\b(?:__import__|import_module)\s*\(\s*"(\d+)"/g;
+const STRING_PREFIXES = new Set(['r', 'u', 'b', 'f', 't', 'br', 'rb', 'fr', 'rf', 'tr', 'rt']);
+/**
+ * Extracts imports from Python source without running Python. Tolerant: never throws.
+ * Comments, strings and docstrings are ignored; imports in any block (functions,
+ * `if TYPE_CHECKING:`, `try:`) count. Dynamic imports count only with a plain string literal.
+ */
+function extractPythonImports(source) {
+    if (!source.includes('import'))
+        return [];
+    const { lines, strings } = toLogicalLines(source);
+    const result = [];
+    for (const line of lines) {
+        if (!line.includes('import'))
+            continue;
+        for (const segment of line.split(';')) {
+            const statement = STATEMENT.exec(segment.trim())?.[1];
+            if (statement !== undefined)
+                parseStatement(statement, result);
+        }
+        for (const match of line.matchAll(DYNAMIC)) {
+            const literal = strings[Number(match[1])];
+            if (literal === undefined || literal === null)
+                continue;
+            const parts = LITERAL_MODULE.exec(literal.trim());
+            if (parts === null)
+                continue;
+            const level = parts[1]?.length ?? 0;
+            const module = parts[2] ?? '';
+            if (level === 0 && module === '')
+                continue;
+            result.push({ level, module, names: [] });
+        }
+    }
+    return result;
+}
+function parseStatement(statement, out) {
+    const from = FROM.exec(statement);
+    if (from !== null) {
+        const level = (from[1] ?? '').replace(/\s/g, '').length;
+        const module = (from[2] ?? '').replace(/\s/g, '');
+        if (level === 0 && module === '')
+            return;
+        const rest = (from[3] ?? '').replace(/[()]/g, ' ').trim();
+        const names = rest === '*'
+            ? []
+            : rest
+                .split(',')
+                .map((part) => LEADING_IDENT.exec(part.trim())?.[1])
+                .filter((name) => name !== undefined);
+        out.push({ level, module, names });
+        return;
+    }
+    const plain = statement.startsWith('from') ? null : IMPORT.exec(statement);
+    if (plain === null)
+        return;
+    for (const part of (plain[1] ?? '').split(',')) {
+        const dotted = LEADING_DOTTED.exec(part.trim())?.[1];
+        if (dotted !== undefined)
+            out.push({ level: 0, module: dotted.replace(/\s/g, ''), names: [] });
+    }
+}
+/**
+ * Splits source into logical lines: comments dropped, bracketed and backslash-continued lines
+ * joined, every string literal replaced by `"<index>"` (index into `strings`, `null` for
+ * f-strings, whose value is dynamic).
+ */
+function toLogicalLines(src) {
+    const lines = [];
+    const strings = [];
+    const n = src.length;
+    let current = '';
+    let runStart = 0;
+    let depth = 0;
+    let i = 0;
+    const flush = (end) => {
+        if (end > runStart)
+            current += src.slice(runStart, end);
+    };
+    while (i < n) {
+        const ch = src[i];
+        if (ch === '#') {
+            flush(i);
+            const eol = src.indexOf('\n', i);
+            i = eol === -1 ? n : eol;
+            runStart = i;
+        }
+        else if (ch === '\\') {
+            const next = src[i + 1];
+            if (next === '\n' || (next === '\r' && src[i + 2] === '\n')) {
+                flush(i);
+                current += ' ';
+                i += next === '\n' ? 2 : 3;
+                runStart = i;
+            }
+            else {
+                i++;
+            }
+        }
+        else if (ch === '\n' || ch === '\r') {
+            flush(i);
+            if (ch === '\n' && depth === 0) {
+                lines.push(current);
+                current = '';
+            }
+            else {
+                current += ' ';
+            }
+            i++;
+            runStart = i;
+        }
+        else if (ch === '(' || ch === '[' || ch === '{') {
+            depth++;
+            i++;
+        }
+        else if (ch === ')' || ch === ']' || ch === '}') {
+            if (depth > 0)
+                depth--;
+            i++;
+        }
+        else if (ch === '"' || ch === "'") {
+            const isFormatted = formattedPrefix(src, i, runStart);
+            flush(i);
+            const triple = src[i + 1] === ch && src[i + 2] === ch;
+            const start = i + (triple ? 3 : 1);
+            let k = start;
+            let end = n;
+            while (k < n) {
+                const c = src[k];
+                if (c === '\\') {
+                    k += 2;
+                }
+                else if (triple ? c === ch && src[k + 1] === ch && src[k + 2] === ch : c === ch) {
+                    end = k;
+                    k += triple ? 3 : 1;
+                    break;
+                }
+                else if (!triple && c === '\n') {
+                    end = k; // unterminated: stop at the end of the line
+                    break;
+                }
+                else {
+                    k++;
+                }
+            }
+            if (k > n)
+                k = n;
+            strings.push(isFormatted ? null : src.slice(start, Math.min(end, n)));
+            current += `"${strings.length - 1}"`;
+            i = k;
+            runStart = i;
+        }
+        else {
+            i++;
+        }
+    }
+    flush(n);
+    lines.push(current);
+    return { lines, strings };
+}
+/** True when the quote at `quoteAt` opens an f-string / t-string (`f"…"`, `rf'…'`). */
+function formattedPrefix(src, quoteAt, runStart) {
+    let j = quoteAt - 1;
+    while (j >= runStart && j >= quoteAt - 2 && /[A-Za-z]/.test(src[j] ?? ''))
+        j--;
+    const prefix = src.slice(j + 1, quoteAt).toLowerCase();
+    if (prefix === '' || !STRING_PREFIXES.has(prefix))
+        return false;
+    const before = j >= 0 ? (src[j] ?? '') : '';
+    if (/[\w]/.test(before) || before.charCodeAt(0) > 127)
+        return false;
+    return prefix.includes('f') || prefix.includes('t');
+}
+/**
+ * Creates a filesystem-free resolver over the analyzed `.py` files.
+ *
+ * Absolute imports are tried against these source roots, in order: the parent of the importing
+ * file's top-level package, the repo root, `src/`, then the importing file's directory chain
+ * (script layouts). Imports found nowhere (stdlib, third party) are dropped. Relative imports
+ * resolve against the importing file's directory; failures are reported as unresolved.
+ */
+function createPythonResolver(files) {
+    const fileSet = new Set(files);
+    const dirSet = new Set(['']);
+    for (const file of files) {
+        for (let dir = parentDir(file); dir !== null && !dirSet.has(dir); dir = parentDir(dir)) {
+            dirSet.add(dir);
+        }
+    }
+    const rootsCache = new Map();
+    const lookup = (base, module) => {
+        const p = join(base, module.split('.').join('/'));
+        const init = join(p, '__init__.py');
+        if (fileSet.has(init))
+            return { file: init, isPackage: true };
+        if (module !== '' && fileSet.has(`${p}.py`))
+            return { file: `${p}.py`, isPackage: false };
+        if (dirSet.has(p))
+            return { file: undefined, isPackage: true };
+        return undefined;
+    };
+    /** Targets of `from <module> import <names>` at `base`, or undefined if `module` is missing. */
+    const resolveAt = (base, module, names) => {
+        const hit = lookup(base, module);
+        if (hit === undefined)
+            return undefined;
+        const targets = [];
+        const missing = [];
+        if (names.length === 0 || !hit.isPackage) {
+            if (hit.file !== undefined)
+                targets.push(hit.file);
+            return { targets, missing };
+        }
+        const packageDir = join(base, module.split('.').join('/'));
+        for (const name of names) {
+            const sub = lookup(packageDir, name);
+            if (sub?.file !== undefined)
+                targets.push(sub.file);
+            else if (sub !== undefined)
+                continue; // namespace sub-package: nothing to point at
+            else if (hit.file !== undefined)
+                targets.push(hit.file); // attribute of __init__.py
+            else
+                missing.push(name);
+        }
+        return { targets: unique(targets), missing };
+    };
+    const sourceRoots = (dir) => {
+        const cached = rootsCache.get(dir);
+        if (cached !== undefined)
+            return cached;
+        const roots = [];
+        if (fileSet.has(join(dir, '__init__.py'))) {
+            let top = dir;
+            for (let up = parentDir(top); up !== null; up = parentDir(up)) {
+                if (!fileSet.has(join(up, '__init__.py')))
+                    break;
+                top = up;
+            }
+            const parent = parentDir(top);
+            if (parent !== null)
+                roots.push(parent);
+        }
+        roots.push('', 'src');
+        for (let d = dir; d !== null; d = parentDir(d))
+            roots.push(d);
+        const result = unique(roots);
+        rootsCache.set(dir, result);
+        return result;
+    };
+    return (from, imp) => {
+        const dir = parentDir(from) ?? '';
+        if (imp.level === 0) {
+            for (const root of sourceRoots(dir)) {
+                const hit = resolveAt(root, imp.module, imp.names);
+                if (hit !== undefined && hit.targets.length > 0)
+                    return { targets: hit.targets, unresolved: [] };
+            }
+            return { targets: [], unresolved: [] };
+        }
+        const dots = '.'.repeat(imp.level);
+        let base = dir;
+        for (let up = 1; up < imp.level && base !== null; up++)
+            base = parentDir(base);
+        const hit = base === null ? undefined : resolveAt(base, imp.module, imp.names);
+        if (hit === undefined)
+            return { targets: [], unresolved: [dots + imp.module] };
+        const prefix = imp.module === '' ? dots : `${dots}${imp.module}.`;
+        return { targets: hit.targets, unresolved: hit.missing.map((name) => prefix + name) };
+    };
+}
+/** Parent folder of a repo-relative path; `''` is the repo root, `null` is above it. */
+function parentDir(p) {
+    if (p === '')
+        return null;
+    const slash = p.lastIndexOf('/');
+    return slash === -1 ? '' : p.slice(0, slash);
+}
+function join(a, b) {
+    if (a === '')
+        return b;
+    if (b === '')
+        return a;
+    return `${a}/${b}`;
+}
+function unique(items) {
+    return [...new Set(items)];
+}
+//# sourceMappingURL=python.js.map
+;// CONCATENATED MODULE: ../core/dist/parser/typeOnly.js
+
+/** Cheap pre-filter: a file without the `type` keyword cannot have a type-only import. */
+const MAY_HAVE_TYPE_IMPORT = /\btype\b/;
+/**
+ * Returns the module specifiers of `source` that are imported ONLY for types:
+ * `import type …`, `export type … from`, `import type X = require()`, and `import { type A }` /
+ * `export { type A } from` when every specifier is type-only.
+ *
+ * Conservative: a specifier that also appears anywhere else in the file (a value import, a
+ * dynamic `import()`, a `require()`, even a string in a comment) is not returned, so an edge is
+ * only dropped when it is certainly type-only.
+ */
+function typeOnlySpecifiers(source, fileName) {
+    const result = new Set();
+    if (!MAY_HAVE_TYPE_IMPORT.test(source))
+        return result;
+    const kind = /\.[jt]sx$/.test(fileName) ? typescript.ScriptKind.TSX : typescript.ScriptKind.TS;
+    const sourceFile = typescript.createSourceFile(fileName, source, typescript.ScriptTarget.Latest, false, kind);
+    const typeRefs = new Map();
+    for (const statement of sourceFile.statements) {
+        const specifier = typeOnlyStatementSpecifier(statement);
+        if (specifier !== undefined)
+            typeRefs.set(specifier, (typeRefs.get(specifier) ?? 0) + 1);
+    }
+    for (const [specifier, count] of typeRefs) {
+        if (countQuoted(source, specifier) <= count)
+            result.add(specifier);
+    }
+    return result;
+}
+/** The specifier of a type-only import/export statement, or undefined for anything else. */
+function typeOnlyStatementSpecifier(statement) {
+    if (typescript.isImportDeclaration(statement)) {
+        const clause = statement.importClause;
+        if (clause === undefined || !typescript.isStringLiteral(statement.moduleSpecifier))
+            return undefined;
+        const bindings = clause.namedBindings;
+        const typeOnly = clause.phaseModifier === typescript.SyntaxKind.TypeKeyword ||
+            (clause.name === undefined &&
+                bindings !== undefined &&
+                typescript.isNamedImports(bindings) &&
+                bindings.elements.length > 0 &&
+                bindings.elements.every((e) => e.isTypeOnly));
+        return typeOnly ? statement.moduleSpecifier.text : undefined;
+    }
+    if (typescript.isExportDeclaration(statement)) {
+        const spec = statement.moduleSpecifier;
+        if (spec === undefined || !typescript.isStringLiteral(spec))
+            return undefined;
+        const clause = statement.exportClause;
+        const typeOnly = statement.isTypeOnly ||
+            (clause !== undefined &&
+                typescript.isNamedExports(clause) &&
+                clause.elements.length > 0 &&
+                clause.elements.every((e) => e.isTypeOnly));
+        return typeOnly ? spec.text : undefined;
+    }
+    if (typescript.isImportEqualsDeclaration(statement) && statement.isTypeOnly) {
+        const ref = statement.moduleReference;
+        if (typescript.isExternalModuleReference(ref) && typescript.isStringLiteral(ref.expression)) {
+            return ref.expression.text;
+        }
+    }
+    return undefined;
+}
+function countQuoted(source, specifier) {
+    let count = 0;
+    for (const quote of ["'", '"', '`']) {
+        const needle = `${quote}${specifier}${quote}`;
+        for (let i = source.indexOf(needle); i !== -1; i = source.indexOf(needle, i + needle.length)) {
+            count++;
+        }
+    }
+    return count;
+}
+//# sourceMappingURL=typeOnly.js.map
+// EXTERNAL MODULE: ../../node_modules/yaml/dist/index.js
+var dist = __nccwpck_require__(3483);
+;// CONCATENATED MODULE: ../core/dist/parser/workspaces.js
+
+
+
+
+const MANIFEST_ENTRY_FIELDS = ['source', 'module', 'main', 'types', 'typings'];
+/**
+ * Detects npm/yarn/pnpm workspaces at `root` ('/' separators): root `package.json` `workspaces`
+ * (array or `{ packages: [] }`), else `pnpm-workspace.yaml` `packages:`, else `lerna.json`
+ * `packages`. Returns the packages sorted by `dir`; `[]` when the repo is not a monorepo.
+ * Never throws on malformed manifests.
+ */
+async function detectWorkspaces(root) {
+    const patterns = await readWorkspacePatterns(root);
+    if (patterns.length === 0)
+        return [];
+    const include = [];
+    const ignore = ['**/node_modules/**'];
+    for (const raw of patterns) {
+        const negated = raw.startsWith('!');
+        const glob = normalizeDir(negated ? raw.slice(1) : raw);
+        if (glob === '')
+            continue;
+        (negated ? ignore : include).push(`${glob}/package.json`);
+    }
+    if (include.length === 0)
+        return [];
+    const manifests = await out(include, {
+        cwd: root,
+        ignore,
+        onlyFiles: true,
+        dot: false,
+        followSymbolicLinks: false,
+        unique: true,
+    });
+    const packages = await Promise.all(manifests.map(async (manifestPath) => {
+        const dir = external_node_path_namespaceObject.posix.dirname(manifestPath.replace(/\\/g, '/'));
+        if (dir === '.' || dir === '')
+            return undefined;
+        const json = await readJson(`${root}/${manifestPath}`);
+        return toManifest(dir, json);
+    }));
+    return packages
+        .filter((p) => p !== undefined)
+        .sort((a, b) => compare(a.dir, b.dir));
+}
+async function readWorkspacePatterns(root) {
+    const pkg = await readJson(`${root}/package.json`);
+    if (isRecord(pkg)) {
+        const ws = pkg.workspaces;
+        const list = Array.isArray(ws) ? ws : isRecord(ws) ? ws.packages : undefined;
+        const patterns = stringList(list);
+        if (patterns.length > 0)
+            return patterns;
+    }
+    const pnpm = await readText(`${root}/pnpm-workspace.yaml`);
+    if (pnpm !== undefined) {
+        try {
+            const doc = (0,dist/* parse */.qg)(pnpm);
+            const patterns = isRecord(doc) ? stringList(doc.packages) : [];
+            if (patterns.length > 0)
+                return patterns;
+        }
+        catch {
+            // Malformed YAML: treat the repo as a single package.
+        }
+    }
+    const lerna = await readJson(`${root}/lerna.json`);
+    return isRecord(lerna) ? stringList(lerna.packages) : [];
+}
+function toManifest(dir, json) {
+    if (json === undefined)
+        return undefined;
+    const record = isRecord(json) ? json : {};
+    const manifest = {
+        name: typeof record.name === 'string' ? record.name : '',
+        dir,
+    };
+    if (record.exports !== undefined && record.exports !== null)
+        manifest.exports = record.exports;
+    for (const field of MANIFEST_ENTRY_FIELDS) {
+        const value = record[field];
+        if (typeof value === 'string' && value !== '')
+            manifest[field] = value;
+    }
+    return manifest;
+}
+/** Folders where build output usually lives; mapped back to `src/` (or the package root). */
+const OUTPUT_DIRS = new Set(['dist', 'lib', 'build', 'out', 'esm', 'cjs', 'es', 'mjs', 'types']);
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const STRIPPED_EXTENSIONS = [
+    '.d.ts',
+    '.d.mts',
+    '.d.cts',
+    '.ts',
+    '.tsx',
+    '.mts',
+    '.cts',
+    '.js',
+    '.jsx',
+    '.mjs',
+    '.cjs',
+];
+/** Export conditions tried first; other conditions follow in declaration order. */
+const CONDITION_ORDER = ['source', 'import', 'module', 'default', 'require', 'node', 'types'];
+/**
+ * Returns a resolver from a bare specifier (`name` or `name/subpath`) to an analyzed file of a
+ * workspace package, or `undefined`. Pure: works only on the manifests and the analyzed files.
+ *
+ * Order: `exports` (`.` or the subpath, incl. `*` patterns), then for the package root
+ * `source`/`module`/`main`/`types`/`typings`, then `src/index.*` and `index.*` (subpaths:
+ * `<subpath>` and `src/<subpath>`). Targets in output folders (`dist/`, `lib/`, …) that are not
+ * analyzed are mapped back to `src/`.
+ */
+function createWorkspaceResolver(packages, files) {
+    const byName = new Map();
+    for (const p of packages)
+        if (p.name !== '' && !byName.has(p.name))
+            byName.set(p.name, p);
+    const fileSet = new Set(files);
+    const cache = new Map();
+    const probe = (base) => {
+        if (fileSet.has(base))
+            return base;
+        const stem = stripExtension(base);
+        for (const ext of SOURCE_EXTENSIONS) {
+            if (fileSet.has(stem + ext))
+                return stem + ext;
+        }
+        for (const ext of SOURCE_EXTENSIONS) {
+            const index = `${stem}/index${ext}`;
+            if (fileSet.has(index))
+                return index;
+        }
+        return undefined;
+    };
+    const mapTarget = (pkg, target) => {
+        const rel = external_node_path_namespaceObject.posix.normalize(target.replace(/\\/g, '/').replace(/^(\.\/)+/, ''));
+        if (rel === '..' || rel.startsWith('../') || external_node_path_namespaceObject.posix.isAbsolute(rel))
+            return undefined;
+        const direct = probe(rel === '.' ? pkg.dir : `${pkg.dir}/${rel}`);
+        if (direct !== undefined)
+            return direct;
+        let tail = rel.split('/');
+        while (tail.length > 1 && OUTPUT_DIRS.has(tail[0] ?? '')) {
+            tail = tail.slice(1);
+            const rest = tail.join('/');
+            const hit = probe(`${pkg.dir}/src/${rest}`) ?? probe(`${pkg.dir}/${rest}`);
+            if (hit !== undefined)
+                return hit;
+        }
+        return undefined;
+    };
+    const resolveUncached = (specifier) => {
+        const parsed = splitSpecifier(specifier);
+        if (parsed === undefined)
+            return undefined;
+        const pkg = byName.get(parsed.name);
+        if (pkg === undefined)
+            return undefined;
+        const candidates = [];
+        if (pkg.exports !== undefined)
+            candidates.push(...exportTargets(pkg.exports, parsed.subpath));
+        if (parsed.subpath === '.') {
+            for (const field of MANIFEST_ENTRY_FIELDS) {
+                const value = pkg[field];
+                if (value !== undefined)
+                    candidates.push(value);
+            }
+            candidates.push('src/index', 'index');
+        }
+        else {
+            const rest = parsed.subpath.slice(2);
+            candidates.push(rest, `src/${rest}`);
+        }
+        for (const candidate of candidates) {
+            const hit = mapTarget(pkg, candidate);
+            if (hit !== undefined)
+                return hit;
+        }
+        return undefined;
+    };
+    return (specifier) => {
+        if (cache.has(specifier))
+            return cache.get(specifier);
+        const result = resolveUncached(specifier);
+        cache.set(specifier, result);
+        return result;
+    };
+}
+/** `@scope/name/sub/path` → `{ name: '@scope/name', subpath: './sub/path' }`. */
+function splitSpecifier(specifier) {
+    if (specifier === '' || specifier.startsWith('.') || specifier.startsWith('/'))
+        return undefined;
+    const parts = specifier.split('/');
+    const nameLength = specifier.startsWith('@') ? 2 : 1;
+    if (parts.length < nameLength)
+        return undefined;
+    const name = parts.slice(0, nameLength).join('/');
+    const rest = parts.slice(nameLength).join('/');
+    return { name, subpath: rest === '' ? '.' : `./${rest}` };
+}
+/** Candidate targets of `exports` for `subpath`, in preference order. */
+function exportTargets(exportsField, subpath) {
+    const map = isRecord(exportsField) && Object.keys(exportsField).some((k) => k.startsWith('.'))
+        ? exportsField
+        : { '.': exportsField };
+    if (Object.prototype.hasOwnProperty.call(map, subpath)) {
+        return conditionTargets(map[subpath], undefined);
+    }
+    // Subpath patterns: the longest matching prefix wins, as in Node.
+    let best;
+    for (const key of Object.keys(map)) {
+        const star = key.indexOf('*');
+        if (star === -1)
+            continue;
+        const prefix = key.slice(0, star);
+        const suffix = key.slice(star + 1);
+        if (subpath.length >= prefix.length + suffix.length &&
+            subpath.startsWith(prefix) &&
+            subpath.endsWith(suffix) &&
+            (best === undefined || prefix.length > best.key.indexOf('*'))) {
+            best = { key, captured: subpath.slice(prefix.length, subpath.length - suffix.length) };
+        }
+    }
+    return best === undefined ? [] : conditionTargets(map[best.key], best.captured);
+}
+function conditionTargets(value, captured) {
+    if (typeof value === 'string') {
+        return [captured === undefined ? value : value.split('*').join(captured)];
+    }
+    if (Array.isArray(value))
+        return value.flatMap((v) => conditionTargets(v, captured));
+    if (!isRecord(value))
+        return [];
+    const keys = Object.keys(value);
+    const ordered = [
+        ...CONDITION_ORDER.filter((k) => keys.includes(k)),
+        ...keys.filter((k) => !CONDITION_ORDER.includes(k)),
+    ];
+    return ordered.flatMap((k) => conditionTargets(value[k], captured));
+}
+function stripExtension(file) {
+    for (const ext of STRIPPED_EXTENSIONS) {
+        if (file.endsWith(ext))
+            return file.slice(0, -ext.length);
+    }
+    return file;
+}
+function normalizeDir(glob) {
+    const trimmed = glob
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^(\.\/)+/, '')
+        .replace(/\/+$/, '');
+    return trimmed === '.' ? '' : trimmed;
+}
+async function readText(file) {
+    try {
+        return await (0,promises_namespaceObject.readFile)(file, 'utf8');
+    }
+    catch {
+        return undefined;
+    }
+}
+async function readJson(file) {
+    const text = await readText(file);
+    if (text === undefined)
+        return undefined;
+    try {
+        return JSON.parse(text);
+    }
+    catch {
+        return undefined;
+    }
+}
+function isRecord(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function stringList(value) {
+    return Array.isArray(value)
+        ? value.filter((v) => typeof v === 'string' && v.trim() !== '')
+        : [];
+}
+function compare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+//# sourceMappingURL=workspaces.js.map
 ;// CONCATENATED MODULE: ../core/dist/parser/parseProject.js
+
+
+
 
 
 
@@ -254981,13 +255651,18 @@ const DECLARATION_TO_SOURCE = [
     ['.d.cts', ['.cjs', '.cts']],
 ];
 /**
- * Builds the file-level import graph of a TS/JS repo.
+ * Builds the file-level import graph of a TS/JS and/or Python repo.
+ * `.py` files are handled by `./python.ts` (no Python runtime); everything else goes through
+ * the TypeScript path below.
  *
  * - Files come from `config.include` / `config.exclude` (node_modules is always excluded).
  * - Specifiers are extracted with `ts.preProcessFile` and resolved with `ts.resolveModuleName`
  *   using the repo's tsconfig.json / jsconfig.json when present.
  * - Imports resolving to an analyzed file become `imports` (one per distinct pair); relative or
  *   aliased specifiers that do not resolve become `unresolved`; package imports are dropped.
+ * - In npm/yarn/pnpm workspaces, bare imports of a workspace package name are resolved to its
+ *   source files (`./workspaces.ts`) and the packages are returned as `workspacePackages`.
+ * - `imports.typeOnly: ignore` drops specifiers imported only for types (`./typeOnly.ts`).
  */
 async function parseProject_parseProject(rootDir, config) {
     const root = toPosix(external_node_path_namespaceObject.resolve(rootDir));
@@ -254999,23 +255674,53 @@ async function parseProject_parseProject(rootDir, config) {
     const host = createCachedHost();
     const cache = typescript.createModuleResolutionCache(root, (f) => key(f), options);
     const isAliased = createAliasMatcher(options);
-    const contents = await readAll(root, files);
+    const [contents, workspaces] = await Promise.all([readAll(root, files), detectWorkspaces(root)]);
+    const resolvePython = createPythonResolver(files.filter(isPython));
+    const resolveWorkspace = workspaces.length > 0 ? createWorkspaceResolver(workspaces, files) : undefined;
+    const ignoreTypeOnly = config.imports?.typeOnly === 'ignore';
     const importPairs = new Set();
     const imports = [];
     const unresolvedPairs = new Set();
     const unresolved = [];
+    const addImport = (from, to) => {
+        const pair = `${from}\0${to}`;
+        if (to !== from && !importPairs.has(pair)) {
+            importPairs.add(pair);
+            imports.push({ from, to });
+        }
+    };
+    const addUnresolved = (from, specifier) => {
+        const pair = `${from}\0${specifier}`;
+        if (!unresolvedPairs.has(pair)) {
+            unresolvedPairs.add(pair);
+            unresolved.push({ from, specifier });
+        }
+    };
     files.forEach((from, index) => {
+        const source = contents[index] ?? '';
+        if (isPython(from)) {
+            for (const imp of extractPythonImports(source)) {
+                const { targets, unresolved: missing } = resolvePython(from, imp);
+                for (const to of targets)
+                    addImport(from, to);
+                for (const specifier of missing)
+                    addUnresolved(from, specifier);
+            }
+            return;
+        }
         const containingFile = `${root}/${from}`;
-        const { importedFiles } = typescript.preProcessFile(contents[index] ?? '', true, true);
+        const { importedFiles } = typescript.preProcessFile(source, true, true);
+        const typeOnly = ignoreTypeOnly ? typeOnlySpecifiers(source, from) : undefined;
         for (const { fileName: specifier } of importedFiles) {
+            if (typeOnly?.has(specifier))
+                continue;
             const resolved = resolve(specifier, containingFile, options, host, cache);
-            const to = resolved === undefined ? undefined : findAnalyzedFile(resolved, absToRel, key);
+            let to = resolved === undefined ? undefined : findAnalyzedFile(resolved, absToRel, key);
+            // Workspace packages imported by name: TS finds nothing (no node_modules) or build output.
+            if (to === undefined && resolveWorkspace !== undefined)
+                to = resolveWorkspace(specifier);
             if (to !== undefined) {
-                const pair = `${from}\0${to}`;
-                if (to !== from && !importPairs.has(pair)) {
-                    importPairs.add(pair);
-                    imports.push({ from, to });
-                }
+                addImport(from, to);
                 continue;
             }
             // Resolved to something outside the analyzed set (package, excluded file): not our concern.
@@ -255025,16 +255730,15 @@ async function parseProject_parseProject(rootDir, config) {
                 continue; // bare package or builtin
             if (isAsset(specifier))
                 continue;
-            const pair = `${from}\0${specifier}`;
-            if (!unresolvedPairs.has(pair)) {
-                unresolvedPairs.add(pair);
-                unresolved.push({ from, specifier });
-            }
+            addUnresolved(from, specifier);
         }
     });
-    imports.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
-    unresolved.sort((a, b) => compare(a.from, b.from) || compare(a.specifier, b.specifier));
-    return { files, imports, unresolved };
+    imports.sort((a, b) => parseProject_compare(a.from, b.from) || parseProject_compare(a.to, b.to));
+    unresolved.sort((a, b) => parseProject_compare(a.from, b.from) || parseProject_compare(a.specifier, b.specifier));
+    if (workspaces.length === 0)
+        return { files, imports, unresolved };
+    const workspacePackages = workspaces.map(({ name, dir }) => ({ name, dir }));
+    return { files, imports, unresolved, workspacePackages };
 }
 async function listFiles(root, config) {
     const entries = await out(config.include, {
@@ -255045,7 +255749,7 @@ async function listFiles(root, config) {
         followSymbolicLinks: false,
         unique: true,
     });
-    return entries.map(toPosix).sort(compare);
+    return entries.map(toPosix).sort(parseProject_compare);
 }
 async function readAll(root, files) {
     const contents = new Array(files.length);
@@ -255129,6 +255833,9 @@ function isRelative(specifier) {
         specifier.startsWith('../') ||
         specifier.startsWith('/'));
 }
+function isPython(file) {
+    return file.endsWith('.py');
+}
 function isAsset(specifier) {
     const ext = external_node_path_namespaceObject.posix.extname(specifier.split('?')[0] ?? specifier).toLowerCase();
     return ASSET_EXTENSIONS.has(ext);
@@ -255136,15 +255843,13 @@ function isAsset(specifier) {
 function toPosix(p) {
     return p.replace(/\\/g, '/');
 }
-function compare(a, b) {
+function parseProject_compare(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 //# sourceMappingURL=parseProject.js.map
 ;// CONCATENATED MODULE: ../core/dist/parser/index.js
 
 //# sourceMappingURL=index.js.map
-// EXTERNAL MODULE: ../../node_modules/yaml/dist/index.js
-var dist = __nccwpck_require__(3483);
 ;// CONCATENATED MODULE: ../../node_modules/zod/v4/core/util.js
 
 // functions
@@ -264702,9 +265407,24 @@ class ConfigError extends Error {
 }
 const DEFAULT_CONFIG = Object.freeze({
     version: 1,
-    include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*.test.*', '**/*.spec.*'],
+    include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}', '**/*.py'],
+    // Python tests (test_*.py, *_test.py, tests/) stay in on purpose; only env/cache folders go.
+    exclude: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/*.test.*',
+        '**/*.spec.*',
+        '**/__pycache__/**',
+        '**/.venv/**',
+        '**/venv/**',
+        '**/site-packages/**',
+        // Test helpers and benchmarks are not architecture. `examples/` stays in on purpose.
+        '**/__tests__/**',
+        '**/benchmarks/**',
+        '**/*.bench.*',
+    ],
     modules: { root: 'auto', depth: 1, groups: {} },
+    imports: { typeOnly: 'include' },
     rules: [],
     readme: { path: 'README.md', enabled: true },
 });
@@ -264747,6 +265467,11 @@ const configSchema = strictObject({
         root: nonEmptyString.optional(),
         depth: schemas_number().int('must be an integer').min(1, 'must be >= 1').optional(),
         groups: record(nonEmptyString, globList).optional(),
+    })
+        .optional(),
+    imports: strictObject({
+        typeOnly: schemas_enum(['include', 'ignore'], { error: 'must be "include" or "ignore"' })
+            .optional(),
     })
         .optional(),
     rules: array(ruleSchema, {
@@ -264829,6 +265554,7 @@ function config_loadConfig(yamlText) {
             depth: c.modules?.depth ?? DEFAULT_CONFIG.modules.depth,
             groups: { ...(c.modules?.groups ?? {}) },
         },
+        imports: { typeOnly: c.imports?.typeOnly ?? 'include' },
         rules: c.rules ?? [],
         readme: {
             path: c.readme?.path ?? DEFAULT_CONFIG.readme.path,
@@ -264854,14 +265580,34 @@ function resolveRoot(root, files) {
     return files.some((f) => f.startsWith('src/')) ? 'src' : '.';
 }
 /**
+ * True when the module layout defaults to one module per workspace package: the file graph has
+ * workspace packages and the config keeps the module defaults (`root: auto`, `depth: 1`, no
+ * `groups`). Any explicit `root`, `depth` or `groups` wins.
+ */
+function usesWorkspaceModules(config, files) {
+    const { root, depth, groups } = config.modules;
+    return (root === 'auto' &&
+        depth === 1 &&
+        Object.keys(groups).length === 0 &&
+        (files.workspacePackages?.length ?? 0) > 0);
+}
+/**
  * Groups files into modules and aggregates file imports into weighted module edges.
  * Precedence: `modules.groups` (declaration order, first match wins), then the first
  * `modules.depth` folder segments below the root; anything else is `(root)`.
+ * Monorepos with default module settings (see {@link usesWorkspaceModules}) get one module per
+ * workspace package instead (id = package folder; innermost package wins; others `(root)`).
  */
 function modules_buildModuleGraph(files, config) {
     const { depth, groups } = config.modules;
     const root = resolveRoot(config.modules.root, files.files);
     const rootPrefix = root === '.' ? '' : `${root}/`;
+    // Longest dir first, so a nested package wins over its parent.
+    const packageDirs = usesWorkspaceModules(config, files)
+        ? (files.workspacePackages ?? [])
+            .map((p) => p.dir)
+            .sort((a, b) => b.length - a.length || modules_compare(a, b))
+        : undefined;
     const groupMatchers = Object.entries(groups).map(([id, globs]) => [id, picomatch(globs, { dot: true })]);
     const cache = new Map();
     const moduleOf = (file) => {
@@ -264873,6 +265619,9 @@ function modules_buildModuleGraph(files, config) {
         return id;
     };
     function computeModule(file) {
+        if (packageDirs !== undefined) {
+            return packageDirs.find((dir) => file.startsWith(`${dir}/`)) ?? ROOT_MODULE;
+        }
         for (const [id, isMatch] of groupMatchers) {
             if (isMatch(file))
                 return id;
@@ -265378,6 +266127,30 @@ function renderPrComment(diff, violations, mermaid, opts = {}) {
         tail);
 }
 //# sourceMappingURL=prComment.js.map
+;// CONCATENATED MODULE: ../core/dist/render/badge.js
+
+const badge_plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/**
+ * Renders the "architecture" badge for `graph`: `clean` (brightgreen), `N violation(s)` (red)
+ * or `N cycle(s)` (yellow). Violations win over cycles. Pure and deterministic.
+ */
+function renderBadge(graph, violations) {
+    const label = 'architecture';
+    if (violations.length > 0) {
+        return {
+            schemaVersion: 1,
+            label,
+            message: badge_plural(violations.length, 'violation'),
+            color: 'red',
+        };
+    }
+    const cycles = cycles_findCycles(graph).length;
+    if (cycles > 0) {
+        return { schemaVersion: 1, label, message: badge_plural(cycles, 'cycle'), color: 'yellow' };
+    }
+    return { schemaVersion: 1, label, message: 'clean', color: 'brightgreen' };
+}
+//# sourceMappingURL=badge.js.map
 ;// CONCATENATED MODULE: ../core/dist/analyze.js
 
 
@@ -265415,6 +266188,7 @@ const ENGINE_FUNCTIONS = (/* unused pure expression or super */ null && ([
     'renderMermaid',
     'injectIntoReadme',
     'renderPrComment',
+    'renderBadge',
 ]));
 /**
  * Checks that a module namespace exposes every engine function and returns it typed as `Engine`.
@@ -265438,6 +266212,7 @@ const realEngine = {
     renderMermaid: renderMermaid,
     injectIntoReadme: injectIntoReadme,
     renderPrComment: renderPrComment,
+    renderBadge: renderBadge,
 };
 /** Returns the real engine from `@archtide/core` (statically bound). */
 async function loadEngine() {
@@ -265472,7 +266247,7 @@ function createGitHelpers(git) {
             await git(['worktree', 'remove', '--force', dir], cwd);
         },
         async commitAndPush(cwd, file, message, branch) {
-            await git(['add', '--', file], cwd);
+            await git(['add', '--', ...(Array.isArray(file) ? file : [file])], cwd);
             await git([
                 '-c',
                 `user.name=${BOT_NAME}`,
@@ -265496,6 +266271,7 @@ const COMMENT_MARKER = '<!-- archtide:comment -->';
 const README_START = '<!-- archtide:start -->';
 const README_END = '<!-- archtide:end -->';
 const README_COMMIT_MESSAGE = 'docs: update architecture diagram [skip ci]';
+const DEFAULT_BADGE_PATH = '.archtide/badge.json';
 const EXTRA_RULES_WARNING = '> ⚠️ Only the first rule is enforced on the free plan; {count} more rule(s) in your config were ignored.';
 const FETCH_DEPTH_HINT = 'Set `fetch-depth: 0` on actions/checkout so the base commit is available.';
 const PULL_REQUEST_TARGET_WARNING = 'Archtide does not support the pull_request_target event in v0.1.0 ' +
@@ -265548,6 +266324,25 @@ function withResolvedRoot(config, files) {
         return config;
     return { ...config, modules: { ...config.modules, root } };
 }
+/**
+ * Base file graph adjusted to head's module mode. In workspace mode base gets the union of head
+ * and base packages (head first), so a package added by the PR is a new module and a removed one
+ * keeps its id; otherwise base's packages are dropped. Returns `base` itself when unchanged.
+ */
+function alignWorkspaces(base, head, workspaceMode) {
+    if (!workspaceMode) {
+        if (base.workspacePackages === undefined)
+            return base;
+        const { workspacePackages: _dropped, ...rest } = base;
+        return rest;
+    }
+    const byDir = new Map();
+    for (const p of [...(head.workspacePackages ?? []), ...(base.workspacePackages ?? [])]) {
+        if (!byDir.has(p.dir))
+            byDir.set(p.dir, p);
+    }
+    return { ...base, workspacePackages: [...byDir.values()] };
+}
 const run_edgeKey = (e) => `${e.from}\u0000${e.to}`;
 /** Splits violations into the ones the PR adds (blocking) and the ones already in base. */
 function splitViolations(violations, addedEdges) {
@@ -265574,11 +266369,13 @@ async function runPullRequest(deps) {
     // Both sides are analyzed from clean worktrees, so untracked or ignored files in the
     // workspace (build outputs, generated code) never show up as spurious changes.
     const headFiles = await inWorktree(deps, 'archtide-head-', head.sha, (dir) => engine.parseProject(dir, config));
-    // `modules.root: auto` is resolved once, from the head tree, so base and head use the same root.
-    const resolved = withResolvedRoot(config, headFiles.files);
+    // The module layout is decided once, from the head tree, so base and head use the same one:
+    // one module per workspace package (monorepo default), else `modules.root: auto` resolved.
+    const workspaceMode = usesWorkspaceModules(config, headFiles);
+    const resolved = workspaceMode ? config : withResolvedRoot(config, headFiles.files);
     const headGraph = engine.buildModuleGraph(headFiles, resolved);
     const baseFiles = await inWorktree(deps, 'archtide-base-', baseSha, (dir) => engine.parseProject(dir, resolved));
-    const baseGraph = engine.buildModuleGraph(baseFiles, resolved);
+    const baseGraph = engine.buildModuleGraph(alignWorkspaces(baseFiles, headFiles, workspaceMode), resolved);
     const diff = engine.diffGraphs(baseGraph, headGraph);
     const enforced = config.rules.slice(0, 1); // free plan: first rule only
     const { blocking, existing } = splitViolations(engine.evaluateRules(headGraph, headFiles, enforced), diff.addedEdges);
@@ -265707,55 +266504,94 @@ async function runPush(deps) {
         log.info(`Archtide: push to ${context.ref} is not the default branch; skipping.`);
         return;
     }
-    if (!inputs.updateReadme) {
-        log.info('Archtide: update-readme is false; skipping README update.');
+    if (!inputs.updateReadme && !inputs.badge) {
+        log.info('Archtide: update-readme and badge are false; skipping the push flow.');
         return;
     }
     const config = await run_loadConfig(deps);
+    const readmeTarget = inputs.updateReadme ? await checkReadme(deps, config) : undefined;
+    const badgeTarget = inputs.badge ? checkBadgePath(deps) : undefined;
+    if (!readmeTarget && !badgeTarget)
+        return;
+    const files = await engine.parseProject(workspace, config);
+    const graph = engine.buildModuleGraph(files, config);
+    const changed = [];
+    if (readmeTarget) {
+        // injectIntoReadme adds the ```mermaid fence itself: pass the raw Mermaid source.
+        const updated = engine.injectIntoReadme(readmeTarget.content, engine.renderMermaid(graph));
+        if (updated === readmeTarget.content) {
+            log.info('Archtide: architecture diagram is up to date.');
+        }
+        else {
+            await fs.writeFile(readmeTarget.absPath, updated);
+            changed.push(readmeTarget.relPath);
+        }
+    }
+    if (badgeTarget) {
+        // Same first-rule-only semantics as the PR flow (free plan), over ALL head violations.
+        const violations = engine.evaluateRules(graph, files, config.rules.slice(0, 1));
+        const next = `${JSON.stringify(engine.renderBadge(graph, violations), null, 2)}\n`;
+        if ((await fs.readFile(badgeTarget.absPath)) === next) {
+            log.info('Archtide: badge is up to date.');
+        }
+        else {
+            await fs.writeFile(badgeTarget.absPath, next);
+            changed.push(badgeTarget.relPath);
+        }
+    }
+    if (changed.length === 0)
+        return;
+    const what = changed.join(', ');
+    try {
+        await git.commitAndPush(workspace, changed.length === 1 ? changed[0] : changed, README_COMMIT_MESSAGE, defaultBranch);
+        log.info(`Archtide: updated ${what}.`);
+    }
+    catch (error) {
+        if (isPermissionError(error)) {
+            log.warning(`Archtide could not push the update to ${what} (insufficient permissions). ` +
+                'Grant `contents: write` to the workflow.');
+        }
+        else {
+            log.warning(`Archtide could not push the update to ${what} to ${defaultBranch} ` +
+                '(the branch may be protected, or another commit landed during the run). ' +
+                `It will be refreshed on the next push. Details: ${errorMessage(error)}`);
+        }
+    }
+}
+/** Validates the README for the push flow; undefined (after logging) when it must not be touched. */
+async function checkReadme(deps, config) {
+    const { log, fs, workspace } = deps;
     if (!config.readme.enabled) {
         log.info('Archtide: readme.enabled is false in the config; skipping.');
-        return;
+        return undefined;
     }
     if (!isInsideWorkspace(workspace, config.readme.path)) {
         log.warning(`Archtide: readme.path "${config.readme.path}" resolves outside the repository; ` +
             'README not updated.');
-        return;
+        return undefined;
     }
-    const readmePath = (0,external_node_path_namespaceObject.join)(workspace, config.readme.path);
-    const readme = await fs.readFile(readmePath);
-    if (readme === undefined) {
+    const absPath = (0,external_node_path_namespaceObject.join)(workspace, config.readme.path);
+    const content = await fs.readFile(absPath);
+    if (content === undefined) {
         log.warning(`Archtide: ${config.readme.path} not found; README not updated.`);
-        return;
+        return undefined;
     }
-    if (!readme.includes(README_START) || !readme.includes(README_END)) {
+    if (!content.includes(README_START) || !content.includes(README_END)) {
         log.warning(`Archtide: ${config.readme.path} has no ${README_START} … ${README_END} markers; ` +
             'README not updated.');
-        return;
+        return undefined;
     }
-    const files = await engine.parseProject(workspace, config);
-    const graph = engine.buildModuleGraph(files, config);
-    // injectIntoReadme adds the ```mermaid fence itself: pass the raw Mermaid source.
-    const updated = engine.injectIntoReadme(readme, engine.renderMermaid(graph));
-    if (updated === readme) {
-        log.info('Archtide: architecture diagram is up to date; nothing to commit.');
-        return;
+    return { relPath: config.readme.path, absPath, content };
+}
+/** Same policy as `readme.path`: a badge path outside the workspace is rejected with a warning. */
+function checkBadgePath(deps) {
+    const { log, workspace, inputs } = deps;
+    const badgePath = inputs.badgePath || DEFAULT_BADGE_PATH;
+    if (!isInsideWorkspace(workspace, badgePath)) {
+        log.warning(`Archtide: badge-path "${badgePath}" resolves outside the repository; badge not written.`);
+        return undefined;
     }
-    await fs.writeFile(readmePath, updated);
-    try {
-        await git.commitAndPush(workspace, config.readme.path, README_COMMIT_MESSAGE, defaultBranch);
-        log.info(`Archtide: updated the diagram in ${config.readme.path}.`);
-    }
-    catch (error) {
-        if (isPermissionError(error)) {
-            log.warning('Archtide could not push the README update (insufficient permissions). ' +
-                'Grant `contents: write` to the workflow.');
-        }
-        else {
-            log.warning(`Archtide could not push the README update to ${defaultBranch} ` +
-                '(the branch may be protected, or another commit landed during the run). ' +
-                `The diagram will be refreshed on the next push. Details: ${errorMessage(error)}`);
-        }
-    }
+    return { relPath: badgePath, absPath: (0,external_node_path_namespaceObject.join)(workspace, badgePath) };
 }
 function isPermissionError(error) {
     if (typeof error === 'object' && error !== null && 'status' in error) {
@@ -265800,10 +266636,24 @@ const nodeFs = {
             throw error;
         }
     },
-    writeFile: (path, content) => (0,promises_namespaceObject.writeFile)(path, content, 'utf8'),
+    async writeFile(path, content) {
+        await (0,promises_namespaceObject.mkdir)((0,external_node_path_namespaceObject.dirname)(path), { recursive: true });
+        await (0,promises_namespaceObject.writeFile)(path, content, 'utf8');
+    },
     makeTempDir: (prefix) => (0,promises_namespaceObject.mkdtemp)((0,external_node_path_namespaceObject.join)((0,external_node_os_namespaceObject.tmpdir)(), prefix)),
     removeDir: (path) => (0,promises_namespaceObject.rm)(path, { recursive: true, force: true }),
 };
+/** Reads an optional boolean input: a missing or empty value means `fallback`. */
+function optionalBooleanInput(name, fallback) {
+    const value = getInput(name).trim().toLowerCase();
+    if (value === '')
+        return fallback;
+    if (value === 'true')
+        return true;
+    if (value === 'false')
+        return false;
+    throw new TypeError(`Input "${name}" must be "true" or "false", got "${value}".`);
+}
 async function main() {
     try {
         const inputs = {
@@ -265811,6 +266661,8 @@ async function main() {
             configPath: getInput('config-path') || 'archtide.yml',
             updateReadme: getBooleanInput('update-readme'),
             failOnViolation: getBooleanInput('fail-on-violation'),
+            badge: optionalBooleanInput('badge', false),
+            badgePath: getInput('badge-path') || DEFAULT_BADGE_PATH,
         };
         const octokit = getOctokit(inputs.githubToken);
         const context = {

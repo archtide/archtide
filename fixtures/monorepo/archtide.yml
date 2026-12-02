@@ -1,0 +1,4 @@
+version: 1
+# No `modules` section: the workspace default (one module per package) applies.
+rules:
+  - forbid: apps/* -> packages/server

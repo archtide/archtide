@@ -1,12 +1,18 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as core from '@actions/core';
 import * as github from '@actions/github';
 import { loadEngine } from './engine.js';
 import { createGitHelpers, type GitRunner } from './git.js';
-import { run, type ActionContext, type FileSystem, type OctokitLike } from './run.js';
+import {
+  DEFAULT_BADGE_PATH,
+  run,
+  type ActionContext,
+  type FileSystem,
+  type OctokitLike,
+} from './run.js';
 
 const runGit: GitRunner = (args, cwd) =>
   new Promise((resolve, reject) => {
@@ -30,10 +36,22 @@ const nodeFs: FileSystem = {
       throw error;
     }
   },
-  writeFile: (path, content) => writeFile(path, content, 'utf8'),
+  async writeFile(path, content) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content, 'utf8');
+  },
   makeTempDir: (prefix) => mkdtemp(join(tmpdir(), prefix)),
   removeDir: (path) => rm(path, { recursive: true, force: true }),
 };
+
+/** Reads an optional boolean input: a missing or empty value means `fallback`. */
+function optionalBooleanInput(name: string, fallback: boolean): boolean {
+  const value = core.getInput(name).trim().toLowerCase();
+  if (value === '') return fallback;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new TypeError(`Input "${name}" must be "true" or "false", got "${value}".`);
+}
 
 async function main(): Promise<void> {
   try {
@@ -42,6 +60,8 @@ async function main(): Promise<void> {
       configPath: core.getInput('config-path') || 'archtide.yml',
       updateReadme: core.getBooleanInput('update-readme'),
       failOnViolation: core.getBooleanInput('fail-on-violation'),
+      badge: optionalBooleanInput('badge', false),
+      badgePath: core.getInput('badge-path') || DEFAULT_BADGE_PATH,
     };
     const octokit: OctokitLike = github.getOctokit(inputs.githubToken);
     const context: ActionContext = {

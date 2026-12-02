@@ -12,7 +12,7 @@ Save each spec in `.orca/specs/<ID>.md` and launch it with `--spec-file`. The wo
 ```markdown
 # <ID> — <short title>
 
-Act with the role defined in `.claude/agents/<agent>.md` and follow the skills that file lists.
+(You are launched as the `<agent>` agent: no need to restate the role. Follow the skills your agent file lists.)
 Product context: `CLAUDE.md` and Phase <N> of `ROADMAP.md`. Write everything in English.
 
 ## Goal

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FileGraph, ArchtideConfig } from '../types.js';
 import { loadConfig } from '../config/index.js';
-import { buildModuleGraph, resolveRoot } from './index.js';
+import { buildModuleGraph, resolveRoot, usesWorkspaceModules } from './index.js';
 
 function graph(files: string[], imports: Array<[string, string]> = []): FileGraph {
   return { files, imports: imports.map(([from, to]) => ({ from, to })), unresolved: [] };
@@ -163,5 +163,82 @@ describe('buildModuleGraph', () => {
     expect(a.modules).toEqual(['a', 'm', 'z']);
     expect(a.edges.map((e) => `${e.from}>${e.to}`)).toEqual(['a>m', 'm>z', 'z>a', 'z>m']);
     expect(Object.keys(a.fileToModule)).toEqual([...files].sort());
+  });
+});
+
+describe('workspace (monorepo) modules', () => {
+  const workspacePackages = [
+    { name: '@x/web', dir: 'apps/web' },
+    { name: '@x/core', dir: 'packages/core' },
+    { name: '@x/core-plugin', dir: 'packages/core/plugins/extra' },
+    { name: '@x/server', dir: 'packages/server' },
+  ];
+  const files = [
+    'apps/web/src/main.ts',
+    'packages/core/src/index.ts',
+    'packages/core/plugins/extra/index.ts',
+    'packages/server/src/index.ts',
+    'packages/server-utils/x.ts',
+    'scripts/build.ts',
+    'src/legacy.ts',
+  ];
+  const monorepo = (imports: Array<[string, string]> = []): FileGraph => ({
+    ...graph(files, imports),
+    workspacePackages,
+  });
+
+  it('uses one module per workspace package by default (innermost package wins)', () => {
+    const g = buildModuleGraph(
+      monorepo([
+        ['apps/web/src/main.ts', 'packages/server/src/index.ts'],
+        ['packages/server/src/index.ts', 'packages/core/src/index.ts'],
+        ['scripts/build.ts', 'packages/core/plugins/extra/index.ts'],
+      ]),
+      config(),
+    );
+    expect(g.fileToModule).toEqual({
+      'apps/web/src/main.ts': 'apps/web',
+      'packages/core/plugins/extra/index.ts': 'packages/core/plugins/extra',
+      'packages/core/src/index.ts': 'packages/core',
+      'packages/server-utils/x.ts': '(root)',
+      'packages/server/src/index.ts': 'packages/server',
+      'scripts/build.ts': '(root)',
+      'src/legacy.ts': '(root)',
+    });
+    expect(g.modules).toEqual([
+      '(root)',
+      'apps/web',
+      'packages/core',
+      'packages/core/plugins/extra',
+      'packages/server',
+    ]);
+    expect(g.edges).toEqual([
+      { from: '(root)', to: 'packages/core/plugins/extra', weight: 1 },
+      { from: 'apps/web', to: 'packages/server', weight: 1 },
+      { from: 'packages/server', to: 'packages/core', weight: 1 },
+    ]);
+  });
+
+  it.each([
+    ['root', { root: 'packages' }],
+    ['groups', { groups: { web: ['apps/**'] } }],
+    ['depth', { depth: 2 }],
+  ])('lets an explicit modules.%s win over the workspace default', (_name, modules) => {
+    const withWorkspaces = buildModuleGraph(monorepo(), config(modules));
+    const without = buildModuleGraph(graph(files), config(modules));
+    expect(withWorkspaces).toEqual(without);
+  });
+
+  it('behaves exactly as before with an empty workspace list', () => {
+    expect(buildModuleGraph({ ...graph(files), workspacePackages: [] }, config())).toEqual(
+      buildModuleGraph(graph(files), config()),
+    );
+  });
+
+  it('usesWorkspaceModules tells whether the workspace default applies', () => {
+    expect(usesWorkspaceModules(config(), monorepo())).toBe(true);
+    expect(usesWorkspaceModules(config(), graph(files))).toBe(false);
+    expect(usesWorkspaceModules(config({ root: 'src' }), monorepo())).toBe(false);
+    expect(usesWorkspaceModules(config({ groups: { a: ['a/**'] } }), monorepo())).toBe(false);
   });
 });

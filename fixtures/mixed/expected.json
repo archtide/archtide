@@ -1,0 +1,23 @@
+{
+  "$comment": "Hand-written spec. Zero config mixed repo: no src/ so root auto -> '.', depth 1. web and shared are TypeScript (relative imports), backend and scripts are Python (absolute imports resolved against the repo root, one relative import). Python tests (backend/tests/test_jobs.py) are analyzed by default. Third-party/stdlib imports are dropped. No cross-language edges.",
+  "modules": ["backend", "scripts", "shared", "web"],
+  "edges": [
+    { "from": "scripts", "to": "backend", "weight": 1 },
+    { "from": "web", "to": "shared", "weight": 2 }
+  ],
+  "fileToModule": {
+    "backend/__init__.py": "backend",
+    "backend/app.py": "backend",
+    "backend/jobs.py": "backend",
+    "backend/settings.py": "backend",
+    "backend/tests/test_jobs.py": "backend",
+    "scripts/seed.py": "scripts",
+    "shared/config.ts": "shared",
+    "shared/format.ts": "shared",
+    "web/api.ts": "web",
+    "web/app.ts": "web"
+  },
+  "unresolved": [],
+  "cycles": [],
+  "violations": []
+}

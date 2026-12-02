@@ -2,6 +2,8 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   GITHUB_COMMENT_LIMIT,
   resolveRoot,
+  usesWorkspaceModules,
+  type FileGraph,
   type FilePath,
   type ArchtideConfig,
   type ModuleEdge,
@@ -14,6 +16,7 @@ export const COMMENT_MARKER = '<!-- archtide:comment -->';
 export const README_START = '<!-- archtide:start -->';
 export const README_END = '<!-- archtide:end -->';
 export const README_COMMIT_MESSAGE = 'docs: update architecture diagram [skip ci]';
+export const DEFAULT_BADGE_PATH = '.archtide/badge.json';
 export const EXTRA_RULES_WARNING =
   '> ⚠️ Only the first rule is enforced on the free plan; {count} more rule(s) in your config were ignored.';
 export const FETCH_DEPTH_HINT =
@@ -30,6 +33,10 @@ export interface ActionInputs {
   configPath: string;
   updateReadme: boolean;
   failOnViolation: boolean;
+  /** Write the shields.io endpoint badge JSON on default-branch pushes (default false). */
+  badge?: boolean;
+  /** Badge JSON path relative to the workspace (default `.archtide/badge.json`). */
+  badgePath?: string;
 }
 
 export interface ActionLogger {
@@ -162,6 +169,28 @@ export function withResolvedRoot(config: ArchtideConfig, files: FilePath[]): Arc
   return { ...config, modules: { ...config.modules, root } };
 }
 
+/**
+ * Base file graph adjusted to head's module mode. In workspace mode base gets the union of head
+ * and base packages (head first), so a package added by the PR is a new module and a removed one
+ * keeps its id; otherwise base's packages are dropped. Returns `base` itself when unchanged.
+ */
+export function alignWorkspaces(
+  base: FileGraph,
+  head: FileGraph,
+  workspaceMode: boolean,
+): FileGraph {
+  if (!workspaceMode) {
+    if (base.workspacePackages === undefined) return base;
+    const { workspacePackages: _dropped, ...rest } = base;
+    return rest;
+  }
+  const byDir = new Map<string, { name: string; dir: string }>();
+  for (const p of [...(head.workspacePackages ?? []), ...(base.workspacePackages ?? [])]) {
+    if (!byDir.has(p.dir)) byDir.set(p.dir, p);
+  }
+  return { ...base, workspacePackages: [...byDir.values()] };
+}
+
 const edgeKey = (e: Pick<ModuleEdge, 'from' | 'to'>): string => `${e.from}\u0000${e.to}`;
 
 /** Splits violations into the ones the PR adds (blocking) and the ones already in base. */
@@ -186,9 +215,7 @@ async function runPullRequest(deps: RunDeps): Promise<void> {
   const head = await git.getCommit(workspace, 'HEAD');
   const baseSha = pickBaseSha(context.ref, head, pr);
   if (baseSha !== pr.base.sha) {
-    log.info(
-      `Archtide: HEAD is a merge commit; diffing against its first parent ${baseSha}.`,
-    );
+    log.info(`Archtide: HEAD is a merge commit; diffing against its first parent ${baseSha}.`);
   }
   if (!(await git.hasCommit(workspace, baseSha))) {
     throw new Error(`Base commit ${baseSha} is not in the local clone. ${FETCH_DEPTH_HINT}`);
@@ -199,13 +226,18 @@ async function runPullRequest(deps: RunDeps): Promise<void> {
   const headFiles = await inWorktree(deps, 'archtide-head-', head.sha, (dir) =>
     engine.parseProject(dir, config),
   );
-  // `modules.root: auto` is resolved once, from the head tree, so base and head use the same root.
-  const resolved = withResolvedRoot(config, headFiles.files);
+  // The module layout is decided once, from the head tree, so base and head use the same one:
+  // one module per workspace package (monorepo default), else `modules.root: auto` resolved.
+  const workspaceMode = usesWorkspaceModules(config, headFiles);
+  const resolved = workspaceMode ? config : withResolvedRoot(config, headFiles.files);
   const headGraph = engine.buildModuleGraph(headFiles, resolved);
   const baseFiles = await inWorktree(deps, 'archtide-base-', baseSha, (dir) =>
     engine.parseProject(dir, resolved),
   );
-  const baseGraph = engine.buildModuleGraph(baseFiles, resolved);
+  const baseGraph = engine.buildModuleGraph(
+    alignWorkspaces(baseFiles, headFiles, workspaceMode),
+    resolved,
+  );
 
   const diff = engine.diffGraphs(baseGraph, headGraph);
   const enforced = config.rules.slice(0, 1); // free plan: first rule only
@@ -351,66 +383,117 @@ async function runPush(deps: RunDeps): Promise<void> {
     log.info(`Archtide: push to ${context.ref} is not the default branch; skipping.`);
     return;
   }
-  if (!inputs.updateReadme) {
-    log.info('Archtide: update-readme is false; skipping README update.');
+  if (!inputs.updateReadme && !inputs.badge) {
+    log.info('Archtide: update-readme and badge are false; skipping the push flow.');
     return;
   }
 
   const config = await loadConfig(deps);
+  const readmeTarget = inputs.updateReadme ? await checkReadme(deps, config) : undefined;
+  const badgeTarget = inputs.badge ? checkBadgePath(deps) : undefined;
+  if (!readmeTarget && !badgeTarget) return;
+
+  const files = await engine.parseProject(workspace, config);
+  const graph = engine.buildModuleGraph(files, config);
+
+  const changed: string[] = [];
+  if (readmeTarget) {
+    // injectIntoReadme adds the ```mermaid fence itself: pass the raw Mermaid source.
+    const updated = engine.injectIntoReadme(readmeTarget.content, engine.renderMermaid(graph));
+    if (updated === readmeTarget.content) {
+      log.info('Archtide: architecture diagram is up to date.');
+    } else {
+      await fs.writeFile(readmeTarget.absPath, updated);
+      changed.push(readmeTarget.relPath);
+    }
+  }
+  if (badgeTarget) {
+    // Same first-rule-only semantics as the PR flow (free plan), over ALL head violations.
+    const violations = engine.evaluateRules(graph, files, config.rules.slice(0, 1));
+    const next = `${JSON.stringify(engine.renderBadge(graph, violations), null, 2)}\n`;
+    if ((await fs.readFile(badgeTarget.absPath)) === next) {
+      log.info('Archtide: badge is up to date.');
+    } else {
+      await fs.writeFile(badgeTarget.absPath, next);
+      changed.push(badgeTarget.relPath);
+    }
+  }
+  if (changed.length === 0) return;
+
+  const what = changed.join(', ');
+  try {
+    await git.commitAndPush(
+      workspace,
+      changed.length === 1 ? (changed[0] as string) : changed,
+      README_COMMIT_MESSAGE,
+      defaultBranch,
+    );
+    log.info(`Archtide: updated ${what}.`);
+  } catch (error) {
+    if (isPermissionError(error)) {
+      log.warning(
+        `Archtide could not push the update to ${what} (insufficient permissions). ` +
+          'Grant `contents: write` to the workflow.',
+      );
+    } else {
+      log.warning(
+        `Archtide could not push the update to ${what} to ${defaultBranch} ` +
+          '(the branch may be protected, or another commit landed during the run). ' +
+          `It will be refreshed on the next push. Details: ${errorMessage(error)}`,
+      );
+    }
+  }
+}
+
+interface PushTarget {
+  relPath: string;
+  absPath: string;
+}
+
+/** Validates the README for the push flow; undefined (after logging) when it must not be touched. */
+async function checkReadme(
+  deps: RunDeps,
+  config: ArchtideConfig,
+): Promise<(PushTarget & { content: string }) | undefined> {
+  const { log, fs, workspace } = deps;
   if (!config.readme.enabled) {
     log.info('Archtide: readme.enabled is false in the config; skipping.');
-    return;
+    return undefined;
   }
   if (!isInsideWorkspace(workspace, config.readme.path)) {
     log.warning(
       `Archtide: readme.path "${config.readme.path}" resolves outside the repository; ` +
         'README not updated.',
     );
-    return;
+    return undefined;
   }
-
-  const readmePath = join(workspace, config.readme.path);
-  const readme = await fs.readFile(readmePath);
-  if (readme === undefined) {
+  const absPath = join(workspace, config.readme.path);
+  const content = await fs.readFile(absPath);
+  if (content === undefined) {
     log.warning(`Archtide: ${config.readme.path} not found; README not updated.`);
-    return;
+    return undefined;
   }
-  if (!readme.includes(README_START) || !readme.includes(README_END)) {
+  if (!content.includes(README_START) || !content.includes(README_END)) {
     log.warning(
       `Archtide: ${config.readme.path} has no ${README_START} … ${README_END} markers; ` +
         'README not updated.',
     );
-    return;
+    return undefined;
   }
+  return { relPath: config.readme.path, absPath, content };
+}
 
-  const files = await engine.parseProject(workspace, config);
-  const graph = engine.buildModuleGraph(files, config);
-  // injectIntoReadme adds the ```mermaid fence itself: pass the raw Mermaid source.
-  const updated = engine.injectIntoReadme(readme, engine.renderMermaid(graph));
-
-  if (updated === readme) {
-    log.info('Archtide: architecture diagram is up to date; nothing to commit.');
-    return;
+/** Same policy as `readme.path`: a badge path outside the workspace is rejected with a warning. */
+function checkBadgePath(deps: RunDeps): PushTarget | undefined {
+  const { log, workspace, inputs } = deps;
+  const badgePath = inputs.badgePath || DEFAULT_BADGE_PATH;
+  if (!isInsideWorkspace(workspace, badgePath)) {
+    log.warning(
+      `Archtide: badge-path "${badgePath}" resolves outside the repository; badge not written.`,
+    );
+    return undefined;
   }
-
-  await fs.writeFile(readmePath, updated);
-  try {
-    await git.commitAndPush(workspace, config.readme.path, README_COMMIT_MESSAGE, defaultBranch);
-    log.info(`Archtide: updated the diagram in ${config.readme.path}.`);
-  } catch (error) {
-    if (isPermissionError(error)) {
-      log.warning(
-        'Archtide could not push the README update (insufficient permissions). ' +
-          'Grant `contents: write` to the workflow.',
-      );
-    } else {
-      log.warning(
-        `Archtide could not push the README update to ${defaultBranch} ` +
-          '(the branch may be protected, or another commit landed during the run). ' +
-          `The diagram will be refreshed on the next push. Details: ${errorMessage(error)}`,
-      );
-    }
-  }
+  return { relPath: badgePath, absPath: join(workspace, badgePath) };
 }
 
 export function isPermissionError(error: unknown): boolean {

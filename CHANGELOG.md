@@ -4,6 +4,37 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- Python support: `.py` files are analyzed with no Python runtime. Absolute and relative imports,
+  `src/` layout, `TYPE_CHECKING` blocks and literal `importlib.import_module` / `__import__` calls
+  are supported. Mixed TypeScript + Python repos work.
+- The default `include` adds `**/*.py`. The default `exclude` adds `__pycache__`, `.venv`, `venv`
+  and `site-packages`.
+- Optional "architecture" README badge (shields.io endpoint). New inputs `badge` (default `false`)
+  and `badge-path` (default `.archtide/badge.json`). The badge JSON is committed together with the
+  README diagram on default-branch pushes, only when it changed.
+- Monorepo support: imports of workspace packages by name (npm, yarn and pnpm workspaces) are
+  resolved to their source files, even when `exports` point at `dist/`. With no `modules` config,
+  each workspace package is one module. PR diffs use the head layout on both sides, so adding a
+  package shows up as a new module instead of renaming everything.
+- New option `imports.typeOnly: include | ignore` (default `include`: no change in behavior).
+- Landing page: early-access block that works without a waitlist account, Open Graph metadata.
+
+### Changed
+
+- The default `exclude` also skips `**/__tests__/**`, `**/benchmarks/**` and `**/*.bench.*`.
+- The `badge` input is read tolerantly: a missing value means `false`.
+
+### Known issues (additions)
+
+- Dynamic `import()` is counted as a regular dependency, and a cycle is reported as a group of
+  modules, not necessarily a single path.
+- In a monorepo, a workspace file that is not under any package goes into `(root)` together with
+  the repository root files.
+
 ## [0.1.0] - 2026-12-02
 
 First public release. Verified on GitHub by running the Action on its own repository: it commented

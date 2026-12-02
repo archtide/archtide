@@ -25,6 +25,14 @@ const BASE_DIR = '/tmp/archtide-base-1';
 const HEAD_DIR = '/tmp/archtide-head-1';
 const BOT = { login: 'github-actions[bot]', type: 'Bot' };
 
+const CLEAN_BADGE = {
+  schemaVersion: 1 as const,
+  label: 'architecture',
+  message: 'clean',
+  color: 'brightgreen',
+};
+const CLEAN_BADGE_JSON = `${JSON.stringify(CLEAN_BADGE, null, 2)}\n`;
+
 const rule = (raw: string, from: string, to: string): Rule => ({ kind: 'forbid', from, to, raw });
 
 function makeConfig(overrides: Partial<ArchtideConfig> = {}): ArchtideConfig {
@@ -62,6 +70,7 @@ function makeEngine(config: ArchtideConfig, violations: Violation[] = []) {
     renderMermaid: vi.fn(() => 'graph LR\n  ui --> db'),
     injectIntoReadme: vi.fn((readme: string) => readme),
     renderPrComment: vi.fn(() => `${COMMENT_MARKER}\n## Architecture changes`),
+    renderBadge: vi.fn(() => CLEAN_BADGE),
   } satisfies Engine;
 }
 
@@ -136,6 +145,8 @@ function makeDeps(parts: {
   fs?: ReturnType<typeof makeFs>;
   failOnViolation?: boolean;
   updateReadme?: boolean;
+  badge?: boolean;
+  badgePath?: string;
 }) {
   const deps = {
     engine: parts.engine,
@@ -146,6 +157,8 @@ function makeDeps(parts: {
       configPath: 'archtide.yml',
       updateReadme: parts.updateReadme ?? true,
       failOnViolation: parts.failOnViolation ?? true,
+      badge: parts.badge ?? false,
+      badgePath: parts.badgePath ?? '.archtide/badge.json',
     },
     git: parts.git ?? makeGit(),
     fs: parts.fs ?? makeFs(),
@@ -435,6 +448,92 @@ describe('run — T1.12 review fixes', () => {
     expect(roots).toEqual(['src', 'src']); // head has src/ui/a.ts
   });
 
+  describe('T2.6: workspace module mode is decided once, from head', () => {
+    const autoConfig = makeConfig({ modules: { root: 'auto', depth: 1, groups: {} } });
+    const core = { name: '@x/core', dir: 'packages/core' };
+    const web = { name: '@x/web', dir: 'apps/web' };
+    const legacy = { name: '@x/legacy', dir: 'packages/legacy' };
+
+    function runWith(head: FileGraph, base: FileGraph, config = autoConfig) {
+      const engine = makeEngine(config);
+      engine.parseProject.mockImplementation(async (dir: string) =>
+        dir === BASE_DIR ? base : head,
+      );
+      const deps = makeDeps({ engine });
+      return { engine, done: run(deps), deps };
+    }
+    const calls = (engine: ReturnType<typeof makeEngine>) =>
+      engine.buildModuleGraph.mock.calls as unknown as Array<[FileGraph, ArchtideConfig]>;
+
+    it('keeps root auto and gives base the union of head and base packages', async () => {
+      const head: FileGraph = {
+        files: ['packages/core/src/a.ts', 'apps/web/src/b.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [web, core],
+      };
+      const base: FileGraph = {
+        files: ['packages/core/src/a.ts', 'packages/legacy/src/c.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [core, legacy],
+      };
+      const { engine, done, deps } = runWith(head, base);
+      await done;
+      expect(deps.log.setFailed).not.toHaveBeenCalled();
+      const [headCall, baseCall] = calls(engine);
+      expect(headCall?.[0]).toBe(head);
+      expect(headCall?.[1].modules.root).toBe('auto');
+      expect(baseCall?.[1].modules.root).toBe('auto');
+      expect(baseCall?.[0].files).toEqual(base.files);
+      expect(baseCall?.[0].workspacePackages).toEqual([web, core, legacy]);
+    });
+
+    it('applies the workspace layout to a base that was not a monorepo yet', async () => {
+      const head: FileGraph = {
+        files: ['packages/core/src/a.ts', 'src/old.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [core],
+      };
+      const base: FileGraph = { files: ['src/old.ts'], imports: [], unresolved: [] };
+      const { engine, done } = runWith(head, base);
+      await done;
+      const [, baseCall] = calls(engine);
+      expect(baseCall?.[1].modules.root).toBe('auto');
+      expect(baseCall?.[0].workspacePackages).toEqual([core]);
+    });
+
+    it('drops the workspace layout from base when head is no longer a monorepo', async () => {
+      const head: FileGraph = { files: ['src/ui/a.ts'], imports: [], unresolved: [] };
+      const base: FileGraph = {
+        files: ['packages/core/src/a.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [core],
+      };
+      const { engine, done } = runWith(head, base);
+      await done;
+      const [headCall, baseCall] = calls(engine);
+      expect(headCall?.[1].modules.root).toBe('src');
+      expect(baseCall?.[1].modules.root).toBe('src');
+      expect(baseCall?.[0].workspacePackages).toBeUndefined();
+    });
+
+    it('lets explicit module config win: no workspace layout on either side', async () => {
+      const head: FileGraph = {
+        files: ['packages/core/src/a.ts'],
+        imports: [],
+        unresolved: [],
+        workspacePackages: [core],
+      };
+      const config = makeConfig({ modules: { root: 'packages', depth: 1, groups: {} } });
+      const { engine, done } = runWith(head, { ...head }, config);
+      await done;
+      expect(calls(engine).map(([, c]) => c.modules.root)).toEqual(['packages', 'packages']);
+    });
+  });
+
   it('LA-02: passes pre-existing violations as not blocking and does not fail', async () => {
     const old: Violation = { ...violation, edge: { from: 'a', to: 'b', weight: 1 } };
     const engine = makeEngine(makeConfig({ rules: [violation.rule] }), [old]);
@@ -473,6 +572,115 @@ describe('run — T1.12 review fixes', () => {
     const deps = makeDeps({ engine, context: pushContext, git, fs });
     await run(deps);
     expect(deps.log.warning).toHaveBeenCalledWith(expect.stringContaining('may be protected'));
+    expect(deps.log.setFailed).not.toHaveBeenCalled();
+  });
+});
+
+describe('run — push with badge', () => {
+  const README = 'Intro\n<!-- archtide:start -->\nold\n<!-- archtide:end -->\n';
+  const readmePath = join(WORKSPACE, 'README.md');
+  const badgeAbs = join(WORKSPACE, '.archtide/badge.json');
+
+  it('does not commit when README and badge are both unchanged', async () => {
+    const engine = makeEngine(makeConfig());
+    const fs = makeFs({ [readmePath]: README, [badgeAbs]: CLEAN_BADGE_JSON });
+    const deps = makeDeps({ engine, context: pushContext, fs, badge: true });
+    await run(deps);
+
+    expect(fs.writeFile).not.toHaveBeenCalled();
+    expect(deps.git.commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it('commits only the badge when the README is unchanged', async () => {
+    const engine = makeEngine(makeConfig());
+    const fs = makeFs({ [readmePath]: README });
+    const deps = makeDeps({ engine, context: pushContext, fs, badge: true });
+    await run(deps);
+
+    expect(fs.writeFile).toHaveBeenCalledTimes(1);
+    expect(fs.writeFile).toHaveBeenCalledWith(badgeAbs, CLEAN_BADGE_JSON);
+    expect(deps.git.commitAndPush).toHaveBeenCalledWith(
+      WORKSPACE,
+      '.archtide/badge.json',
+      README_COMMIT_MESSAGE,
+      'main',
+    );
+  });
+
+  it('commits README and badge together in one commit', async () => {
+    const engine = makeEngine(makeConfig());
+    engine.injectIntoReadme.mockReturnValue('new readme');
+    const fs = makeFs({ [readmePath]: README });
+    const deps = makeDeps({ engine, context: pushContext, fs, badge: true });
+    await run(deps);
+
+    expect(deps.git.commitAndPush).toHaveBeenCalledTimes(1);
+    expect(deps.git.commitAndPush).toHaveBeenCalledWith(
+      WORKSPACE,
+      ['README.md', '.archtide/badge.json'],
+      README_COMMIT_MESSAGE,
+      'main',
+    );
+  });
+
+  it('writes the badge even when update-readme is false', async () => {
+    const engine = makeEngine(makeConfig());
+    const deps = makeDeps({ engine, context: pushContext, updateReadme: false, badge: true });
+    await run(deps);
+
+    expect(engine.injectIntoReadme).not.toHaveBeenCalled();
+    expect(deps.fs.writeFile).toHaveBeenCalledWith(badgeAbs, CLEAN_BADGE_JSON);
+  });
+
+  it('does not write a badge unless the badge input is true', async () => {
+    const engine = makeEngine(makeConfig());
+    const deps = makeDeps({ engine, context: pushContext, fs: makeFs({ [readmePath]: README }) });
+    await run(deps);
+    expect(engine.renderBadge).not.toHaveBeenCalled();
+  });
+
+  it('rejects a badge-path outside the workspace with a warning', async () => {
+    const engine = makeEngine(makeConfig());
+    const fs = makeFs({ [readmePath]: README });
+    const deps = makeDeps({
+      engine,
+      context: pushContext,
+      fs,
+      badge: true,
+      badgePath: '../outside/badge.json',
+    });
+    await run(deps);
+
+    expect(deps.log.warning).toHaveBeenCalledWith(expect.stringContaining('badge-path'));
+    expect(engine.renderBadge).not.toHaveBeenCalled();
+    expect(fs.writeFile).not.toHaveBeenCalled();
+    expect(deps.git.commitAndPush).not.toHaveBeenCalled();
+  });
+
+  it('evaluates only the first rule, over all head violations', async () => {
+    const second = rule('db -> ui', 'db', 'ui');
+    const engine = makeEngine(makeConfig({ rules: [violation.rule, second] }), [violation]);
+    const deps = makeDeps({ engine, context: pushContext, badge: true, updateReadme: false });
+    await run(deps);
+
+    expect(engine.evaluateRules).toHaveBeenCalledWith(headGraph, headFiles, [violation.rule]);
+    expect(engine.renderBadge).toHaveBeenCalledWith(headGraph, [violation]);
+  });
+
+  it('keeps a failed push as a warning', async () => {
+    const engine = makeEngine(makeConfig());
+    const git = makeGit();
+    git.commitAndPush.mockRejectedValue(new Error('remote: Permission denied ... 403'));
+    const deps = makeDeps({
+      engine,
+      context: pushContext,
+      git,
+      updateReadme: false,
+      badge: true,
+    });
+    await run(deps);
+
+    expect(deps.log.warning).toHaveBeenCalledWith(expect.stringContaining('contents: write'));
     expect(deps.log.setFailed).not.toHaveBeenCalled();
   });
 });

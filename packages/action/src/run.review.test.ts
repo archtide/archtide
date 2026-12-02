@@ -115,6 +115,8 @@ function deps(partial: Partial<RunDeps> & Pick<RunDeps, 'engine' | 'context'>): 
       configPath: 'archtide.yml',
       updateReadme: true,
       failOnViolation: true,
+      badge: false,
+      badgePath: '.archtide/badge.json',
     },
     git: makeGit(),
     fs: makeFs(),

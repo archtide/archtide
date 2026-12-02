@@ -10,8 +10,13 @@ export interface GitHelpers {
   addWorktree(cwd: string, dir: string, sha: string): Promise<void>;
   /** `git worktree remove --force <dir>`. */
   removeWorktree(cwd: string, dir: string): Promise<void>;
-  /** Stages `file`, commits it as github-actions[bot] and pushes to `branch`. */
-  commitAndPush(cwd: string, file: string, message: string, branch: string): Promise<void>;
+  /** Stages `file` (one path or several), commits as github-actions[bot] and pushes to `branch`. */
+  commitAndPush(
+    cwd: string,
+    file: string | string[],
+    message: string,
+    branch: string,
+  ): Promise<void>;
 }
 
 export const BOT_NAME = 'github-actions[bot]';
@@ -40,7 +45,7 @@ export function createGitHelpers(git: GitRunner): GitHelpers {
       await git(['worktree', 'remove', '--force', dir], cwd);
     },
     async commitAndPush(cwd, file, message, branch) {
-      await git(['add', '--', file], cwd);
+      await git(['add', '--', ...(Array.isArray(file) ? file : [file])], cwd);
       await git(
         [
           '-c',

@@ -33,9 +33,24 @@ export class ConfigError extends Error {
 
 export const DEFAULT_CONFIG: Readonly<ArchtideConfig> = Object.freeze({
   version: 1,
-  include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
-  exclude: ['**/node_modules/**', '**/dist/**', '**/*.test.*', '**/*.spec.*'],
+  include: ['**/*.{ts,tsx,js,jsx,mjs,cjs}', '**/*.py'],
+  // Python tests (test_*.py, *_test.py, tests/) stay in on purpose; only env/cache folders go.
+  exclude: [
+    '**/node_modules/**',
+    '**/dist/**',
+    '**/*.test.*',
+    '**/*.spec.*',
+    '**/__pycache__/**',
+    '**/.venv/**',
+    '**/venv/**',
+    '**/site-packages/**',
+    // Test helpers and benchmarks are not architecture. `examples/` stays in on purpose.
+    '**/__tests__/**',
+    '**/benchmarks/**',
+    '**/*.bench.*',
+  ],
   modules: { root: 'auto', depth: 1, groups: {} },
+  imports: { typeOnly: 'include' as const },
   rules: [],
   readme: { path: 'README.md', enabled: true },
 });
@@ -84,6 +99,13 @@ const configSchema = z.strictObject({
       root: nonEmptyString.optional(),
       depth: z.number().int('must be an integer').min(1, 'must be >= 1').optional(),
       groups: z.record(nonEmptyString, globList).optional(),
+    })
+    .optional(),
+  imports: z
+    .strictObject({
+      typeOnly: z
+        .enum(['include', 'ignore'], { error: 'must be "include" or "ignore"' })
+        .optional(),
     })
     .optional(),
   rules: z
@@ -177,6 +199,7 @@ export function loadConfig(yamlText: string | undefined): ArchtideConfig {
       depth: c.modules?.depth ?? DEFAULT_CONFIG.modules.depth,
       groups: { ...(c.modules?.groups ?? {}) },
     },
+    imports: { typeOnly: c.imports?.typeOnly ?? 'include' },
     rules: c.rules ?? [],
     readme: {
       path: c.readme?.path ?? DEFAULT_CONFIG.readme.path,

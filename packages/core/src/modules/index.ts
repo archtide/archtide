@@ -23,14 +23,37 @@ export function resolveRoot(root: string, files: readonly FilePath[]): string {
 }
 
 /**
+ * True when the module layout defaults to one module per workspace package: the file graph has
+ * workspace packages and the config keeps the module defaults (`root: auto`, `depth: 1`, no
+ * `groups`). Any explicit `root`, `depth` or `groups` wins.
+ */
+export function usesWorkspaceModules(config: ArchtideConfig, files: FileGraph): boolean {
+  const { root, depth, groups } = config.modules;
+  return (
+    root === 'auto' &&
+    depth === 1 &&
+    Object.keys(groups).length === 0 &&
+    (files.workspacePackages?.length ?? 0) > 0
+  );
+}
+
+/**
  * Groups files into modules and aggregates file imports into weighted module edges.
  * Precedence: `modules.groups` (declaration order, first match wins), then the first
  * `modules.depth` folder segments below the root; anything else is `(root)`.
+ * Monorepos with default module settings (see {@link usesWorkspaceModules}) get one module per
+ * workspace package instead (id = package folder; innermost package wins; others `(root)`).
  */
 export function buildModuleGraph(files: FileGraph, config: ArchtideConfig): ModuleGraph {
   const { depth, groups } = config.modules;
   const root = resolveRoot(config.modules.root, files.files);
   const rootPrefix = root === '.' ? '' : `${root}/`;
+  // Longest dir first, so a nested package wins over its parent.
+  const packageDirs = usesWorkspaceModules(config, files)
+    ? (files.workspacePackages ?? [])
+        .map((p) => p.dir)
+        .sort((a, b) => b.length - a.length || compare(a, b))
+    : undefined;
 
   const groupMatchers = Object.entries(groups).map(
     ([id, globs]) => [id, picomatch(globs, { dot: true })] as const,
@@ -46,6 +69,9 @@ export function buildModuleGraph(files: FileGraph, config: ArchtideConfig): Modu
   };
 
   function computeModule(file: FilePath): ModuleId {
+    if (packageDirs !== undefined) {
+      return packageDirs.find((dir) => file.startsWith(`${dir}/`)) ?? ROOT_MODULE;
+    }
     for (const [id, isMatch] of groupMatchers) {
       if (isMatch(file)) return id;
     }

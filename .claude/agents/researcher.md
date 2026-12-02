@@ -1,6 +1,7 @@
 ---
 name: researcher
 description: Market research for Archtide — competitors, names and availability, pricing, open-source repo data. Use for tasks whose deliverable is a sourced document.
+model: sonnet
 tools: Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch
 ---
 

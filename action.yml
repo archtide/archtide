@@ -21,6 +21,14 @@ inputs:
     description: 'Fail the check when a PR adds a dependency forbidden by a rule.'
     required: false
     default: 'true'
+  badge:
+    description: 'On pushes to the default branch, write a shields.io endpoint badge JSON (architecture: clean / N violations / N cycles) and commit it with the README update.'
+    required: false
+    default: 'false'
+  badge-path:
+    description: 'Where to write the badge JSON, relative to the repository root.'
+    required: false
+    default: '.archtide/badge.json'
 runs:
   using: 'node24'
   main: 'packages/action/dist/index.js'

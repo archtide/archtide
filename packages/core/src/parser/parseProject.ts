@@ -4,6 +4,9 @@ import fg from 'fast-glob';
 import ts from 'typescript';
 import type { FileGraph, FilePath, ArchtideConfig } from '../types.js';
 import { loadCompilerOptions } from './compilerOptions.js';
+import { createPythonResolver, extractPythonImports } from './python.js';
+import { typeOnlySpecifiers } from './typeOnly.js';
+import { createWorkspaceResolver, detectWorkspaces } from './workspaces.js';
 
 const ALWAYS_EXCLUDED = ['**/node_modules/**'];
 const READ_CONCURRENCY = 64;
@@ -63,13 +66,18 @@ const DECLARATION_TO_SOURCE: Array<[string, string[]]> = [
 ];
 
 /**
- * Builds the file-level import graph of a TS/JS repo.
+ * Builds the file-level import graph of a TS/JS and/or Python repo.
+ * `.py` files are handled by `./python.ts` (no Python runtime); everything else goes through
+ * the TypeScript path below.
  *
  * - Files come from `config.include` / `config.exclude` (node_modules is always excluded).
  * - Specifiers are extracted with `ts.preProcessFile` and resolved with `ts.resolveModuleName`
  *   using the repo's tsconfig.json / jsconfig.json when present.
  * - Imports resolving to an analyzed file become `imports` (one per distinct pair); relative or
  *   aliased specifiers that do not resolve become `unresolved`; package imports are dropped.
+ * - In npm/yarn/pnpm workspaces, bare imports of a workspace package name are resolved to its
+ *   source files (`./workspaces.ts`) and the packages are returned as `workspacePackages`.
+ * - `imports.typeOnly: ignore` drops specifiers imported only for types (`./typeOnly.ts`).
  */
 export async function parseProject(rootDir: string, config: ArchtideConfig): Promise<FileGraph> {
   const root = toPosix(path.resolve(rootDir));
@@ -84,27 +92,56 @@ export async function parseProject(rootDir: string, config: ArchtideConfig): Pro
   const cache = ts.createModuleResolutionCache(root, (f) => key(f), options);
   const isAliased = createAliasMatcher(options);
 
-  const contents = await readAll(root, files);
+  const [contents, workspaces] = await Promise.all([readAll(root, files), detectWorkspaces(root)]);
+  const resolvePython = createPythonResolver(files.filter(isPython));
+  const resolveWorkspace =
+    workspaces.length > 0 ? createWorkspaceResolver(workspaces, files) : undefined;
+  const ignoreTypeOnly = config.imports?.typeOnly === 'ignore';
 
   const importPairs = new Set<string>();
   const imports: FileGraph['imports'] = [];
   const unresolvedPairs = new Set<string>();
   const unresolved: FileGraph['unresolved'] = [];
 
+  const addImport = (from: FilePath, to: FilePath): void => {
+    const pair = `${from}\0${to}`;
+    if (to !== from && !importPairs.has(pair)) {
+      importPairs.add(pair);
+      imports.push({ from, to });
+    }
+  };
+  const addUnresolved = (from: FilePath, specifier: string): void => {
+    const pair = `${from}\0${specifier}`;
+    if (!unresolvedPairs.has(pair)) {
+      unresolvedPairs.add(pair);
+      unresolved.push({ from, specifier });
+    }
+  };
+
   files.forEach((from, index) => {
+    const source = contents[index] ?? '';
+    if (isPython(from)) {
+      for (const imp of extractPythonImports(source)) {
+        const { targets, unresolved: missing } = resolvePython(from, imp);
+        for (const to of targets) addImport(from, to);
+        for (const specifier of missing) addUnresolved(from, specifier);
+      }
+      return;
+    }
+
     const containingFile = `${root}/${from}`;
-    const { importedFiles } = ts.preProcessFile(contents[index] ?? '', true, true);
+    const { importedFiles } = ts.preProcessFile(source, true, true);
+    const typeOnly = ignoreTypeOnly ? typeOnlySpecifiers(source, from) : undefined;
 
     for (const { fileName: specifier } of importedFiles) {
+      if (typeOnly?.has(specifier)) continue;
       const resolved = resolve(specifier, containingFile, options, host, cache);
-      const to = resolved === undefined ? undefined : findAnalyzedFile(resolved, absToRel, key);
+      let to = resolved === undefined ? undefined : findAnalyzedFile(resolved, absToRel, key);
+      // Workspace packages imported by name: TS finds nothing (no node_modules) or build output.
+      if (to === undefined && resolveWorkspace !== undefined) to = resolveWorkspace(specifier);
 
       if (to !== undefined) {
-        const pair = `${from}\0${to}`;
-        if (to !== from && !importPairs.has(pair)) {
-          importPairs.add(pair);
-          imports.push({ from, to });
-        }
+        addImport(from, to);
         continue;
       }
       // Resolved to something outside the analyzed set (package, excluded file): not our concern.
@@ -112,17 +149,15 @@ export async function parseProject(rootDir: string, config: ArchtideConfig): Pro
       if (!isRelative(specifier) && !isAliased(specifier)) continue; // bare package or builtin
       if (isAsset(specifier)) continue;
 
-      const pair = `${from}\0${specifier}`;
-      if (!unresolvedPairs.has(pair)) {
-        unresolvedPairs.add(pair);
-        unresolved.push({ from, specifier });
-      }
+      addUnresolved(from, specifier);
     }
   });
 
   imports.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
   unresolved.sort((a, b) => compare(a.from, b.from) || compare(a.specifier, b.specifier));
-  return { files, imports, unresolved };
+  if (workspaces.length === 0) return { files, imports, unresolved };
+  const workspacePackages = workspaces.map(({ name, dir }) => ({ name, dir }));
+  return { files, imports, unresolved, workspacePackages };
 }
 
 async function listFiles(root: string, config: ArchtideConfig): Promise<FilePath[]> {
@@ -241,6 +276,10 @@ function isRelative(specifier: string): boolean {
     specifier.startsWith('../') ||
     specifier.startsWith('/')
   );
+}
+
+function isPython(file: FilePath): boolean {
+  return file.endsWith('.py');
 }
 
 function isAsset(specifier: string): boolean {

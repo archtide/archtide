@@ -1,6 +1,6 @@
 {
   "name": "@archtide/action",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "GitHub Action wrapper for Archtide.",
@@ -16,7 +16,7 @@
   "dependencies": {
     "@actions/core": "^3.0.1",
     "@actions/github": "^9.1.1",
-    "@archtide/core": "^0.1.0"
+    "@archtide/core": "^0.2.0"
   },
   "devDependencies": {
     "@vercel/ncc": "^0.45.0"
