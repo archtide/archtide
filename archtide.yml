@@ -1,0 +1,22 @@
+# Archtide analyzes its own architecture (dogfooding).
+version: 1
+include:
+  - "packages/*/src/**/*.ts"
+exclude:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/*.test.ts"
+  - "**/*.review.test.ts"
+  - "**/__fixtures__/**"
+modules:
+  root: packages
+  depth: 3
+  groups:
+    core/types: ["packages/core/src/types.ts"]
+    core/api: ["packages/core/src/index.ts", "packages/core/src/analyze.ts"]
+rules:
+  # The engine must never depend on the GitHub wrapper.
+  - forbid: core/** -> action/src
+readme:
+  path: README.md
+  enabled: true
