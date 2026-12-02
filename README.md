@@ -48,21 +48,28 @@ This is the diagram of this repository:
 <!-- archtide:start -->
 ```mermaid
 graph LR
-  action["packages/action"] --> core["@archtide/core"]
-  subgraph core_internals ["packages/core/src"]
-    core --> config
-    core --> parser
-    core --> modules
-    core --> analysis
-    core --> rules
-    core --> render
-    config --> types
-    parser --> types
-    modules --> types
-    analysis --> types
-    rules --> types
-    render --> types
-  end
+  m_action_src["action/src"]
+  m_core_api["core/api"]
+  m_core_src_analysis["core/src/analysis"]
+  m_core_src_config["core/src/config"]
+  m_core_src_modules["core/src/modules"]
+  m_core_src_parser["core/src/parser"]
+  m_core_src_render["core/src/render"]
+  m_core_src_rules["core/src/rules"]
+  m_core_types["core/types"]
+  m_core_api -->|2| m_core_src_analysis
+  m_core_api -->|2| m_core_src_config
+  m_core_api -->|2| m_core_src_modules
+  m_core_api -->|2| m_core_src_parser
+  m_core_api --> m_core_src_render
+  m_core_api --> m_core_src_rules
+  m_core_api -->|2| m_core_types
+  m_core_src_analysis -->|2| m_core_types
+  m_core_src_config --> m_core_types
+  m_core_src_modules --> m_core_types
+  m_core_src_parser --> m_core_types
+  m_core_src_render -->|2| m_core_types
+  m_core_src_rules --> m_core_types
 ```
 <!-- archtide:end -->
 
