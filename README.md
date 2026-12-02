@@ -57,6 +57,7 @@ graph LR
   m_core_src_render["core/src/render"]
   m_core_src_rules["core/src/rules"]
   m_core_types["core/types"]
+  m_action_src -->|2| m_core_api
   m_core_api -->|2| m_core_src_analysis
   m_core_api -->|2| m_core_src_config
   m_core_api -->|2| m_core_src_modules
@@ -67,8 +68,9 @@ graph LR
   m_core_src_analysis -->|2| m_core_types
   m_core_src_config --> m_core_types
   m_core_src_modules --> m_core_types
-  m_core_src_parser --> m_core_types
-  m_core_src_render -->|2| m_core_types
+  m_core_src_parser -->|3| m_core_types
+  m_core_src_render --> m_core_src_analysis
+  m_core_src_render -->|3| m_core_types
   m_core_src_rules --> m_core_types
 ```
 <!-- archtide:end -->
