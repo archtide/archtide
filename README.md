@@ -4,7 +4,7 @@
 
 **Your repo draws its own architecture diagram and tells you on every PR when it changes.**
 
-<!-- TODO: replace with docs/assets/demo.gif once recorded (see docs/gif-script.md, kept locally) -->
+<!-- TODO: replace with docs/assets/demo.gif once recorded (storyboard: docs/gif-script.md) -->
 ![Archtide commenting on a pull request that adds a forbidden ui → db dependency](apps/landing/og.png)
 
 ## Why?
